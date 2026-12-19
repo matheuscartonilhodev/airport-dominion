@@ -1,0 +1,180 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="LabHud.uss" />
+
+    <ui:VisualElement name="hud-root" class="hud-root" picking-mode="Ignore">
+
+        <!-- TOP BAR -->
+        <ui:VisualElement name="top-bar" class="top-bar" picking-mode="Ignore">
+
+            <!-- Brand + Live Scene Metrics -->
+            <ui:VisualElement name="top-left-group" class="top-group" picking-mode="Position">
+                <ui:VisualElement class="brand-block" picking-mode="Ignore">
+                    <ui:Label text="AIRPORT DOMINION" class="brand-title" picking-mode="Ignore" />
+                    <ui:Label text="LAB URP" class="brand-badge" picking-mode="Ignore" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="top-divider" picking-mode="Ignore" />
+
+                <ui:VisualElement class="metric-item" picking-mode="Ignore">
+                    <ui:Label text="ÁREA PAVIMENTADA" class="metric-caption" picking-mode="Ignore" />
+                    <ui:Label name="metric-total-paved" text="74.888 m²" class="metric-value" picking-mode="Ignore" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="metric-item" picking-mode="Ignore">
+                    <ui:Label text="PISTA" class="metric-caption" picking-mode="Ignore" />
+                    <ui:Label name="metric-runway" text="36.000 m²" class="metric-value" picking-mode="Ignore" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="metric-item metric-item-last" picking-mode="Ignore">
+                    <ui:Label text="VAGAS" class="metric-caption" picking-mode="Ignore" />
+                    <ui:Label name="metric-stands" text="3" class="metric-value" picking-mode="Ignore" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <!-- Camera Viewpoints + Grid + Help -->
+            <ui:VisualElement name="top-right-group" class="top-group top-controls" picking-mode="Position">
+                <ui:VisualElement class="top-icon-tiny icon-camera" picking-mode="Ignore" />
+                <ui:Label text="VISTAS" class="control-label" picking-mode="Ignore" />
+
+                <ui:Button name="btn-cam-1" text="1" class="bar-btn cam-btn is-active" />
+                <ui:Button name="btn-cam-2" text="2" class="bar-btn cam-btn" />
+                <ui:Button name="btn-cam-3" text="3" class="bar-btn cam-btn" />
+
+                <ui:VisualElement class="bar-spacer" picking-mode="Ignore" />
+
+                <ui:Button name="btn-grid-toggle" class="bar-btn">
+                    <ui:VisualElement class="btn-icon icon-grid" picking-mode="Ignore" />
+                    <ui:Label text="Grade (G)" class="btn-text" picking-mode="Ignore" />
+                </ui:Button>
+
+                <ui:Button name="btn-help-toggle" class="bar-btn">
+                    <ui:VisualElement class="btn-icon icon-help" picking-mode="Ignore" />
+                    <ui:Label text="Ajuda (F1)" class="btn-text" picking-mode="Ignore" />
+                </ui:Button>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- MIDDLE LAYER (Contextual Panel on Left, Help Overlay on Right) -->
+        <ui:VisualElement name="middle-layer" class="middle-layer" picking-mode="Ignore">
+
+            <ui:VisualElement name="contextual-panel" class="contextual-panel is-hidden" picking-mode="Position">
+                <ui:VisualElement class="context-header" picking-mode="Ignore">
+                    <ui:VisualElement picking-mode="Ignore">
+                        <ui:Label name="context-category" text="CONSTRUÇÃO · PRÉVIA" class="context-kicker" picking-mode="Ignore" />
+                        <ui:Label name="context-title" text="Vaga Padrão 25×30 m" class="context-title" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement class="context-rows" picking-mode="Ignore">
+                    <ui:VisualElement class="context-row" picking-mode="Ignore">
+                        <ui:Label text="Dimensões" class="context-key" picking-mode="Ignore" />
+                        <ui:Label name="context-dimensions" text="25 × 30 m (750 m²)" class="context-val" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="context-row" picking-mode="Ignore">
+                        <ui:Label text="Declive (máx.)" class="context-key" picking-mode="Ignore" />
+                        <ui:Label name="context-slope" text="0,0% / 2,0%" class="context-val" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="context-row" picking-mode="Ignore">
+                        <ui:Label text="Célula (5 m)" class="context-key" picking-mode="Ignore" />
+                        <ui:Label name="context-grid-coord" text="X 424 · Z 437" class="context-val" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="context-row" picking-mode="Ignore">
+                        <ui:Label text="Rotação" class="context-key" picking-mode="Ignore" />
+                        <ui:Label name="context-rotation" text="0°" class="context-val" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="context-row" picking-mode="Ignore">
+                        <ui:Label text="Custo provisório" class="context-key" picking-mode="Ignore" />
+                        <ui:Label name="context-cost" text="12.500 cr" class="context-val context-val-cost" picking-mode="Ignore" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement name="context-status-banner" class="status-banner status-valid" picking-mode="Ignore">
+                    <ui:Label name="context-status-text" text="Área apta para posicionamento" class="status-text" picking-mode="Ignore" />
+                </ui:VisualElement>
+
+                <ui:VisualElement name="context-forest-note" class="forest-note is-hidden" picking-mode="Ignore">
+                    <ui:Label text="Vegetação densa detectada — requer desmatamento antes de construir" class="forest-note-text" picking-mode="Ignore" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="context-actions" picking-mode="Ignore">
+                    <ui:Button name="btn-rotate-preview" class="action-btn action-btn-left">
+                        <ui:VisualElement class="btn-icon icon-rotate" picking-mode="Ignore" />
+                        <ui:Label text="Girar 90° (R)" class="btn-text" picking-mode="Ignore" />
+                    </ui:Button>
+                    <ui:Button name="btn-cancel-tool" text="Cancelar (Esc)" class="action-btn" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement name="help-panel" class="help-panel is-hidden" picking-mode="Position">
+                <ui:VisualElement class="help-header" picking-mode="Ignore">
+                    <ui:Label text="CONTROLES DA CENA" class="help-title" picking-mode="Ignore" />
+                    <ui:Button name="btn-help-close" text="×" class="help-close" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="WASD / Setas" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Mover câmera (Shift acelera)" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="Botão do meio" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Arrastar o terreno" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="Scroll / + / −" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Aproximar ou afastar zoom" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="1 · 2 · 3" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Enquadramentos fixos" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="G" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Alternar grade local de 5 m" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="R" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Girar prévia em 90°" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="Esc / Dir." class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Cancelar ferramenta ativa" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="help-row" picking-mode="Ignore">
+                    <ui:Label text="F1" class="help-key" picking-mode="Ignore" />
+                    <ui:Label text="Mostrar ou ocultar ajuda" class="help-desc" picking-mode="Ignore" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- BOTTOM AREA: CATALOG DRAWER + CATEGORY DOCK -->
+        <ui:VisualElement name="bottom-area" class="bottom-area" picking-mode="Ignore">
+
+            <ui:VisualElement name="catalog-drawer" class="catalog-drawer is-hidden" picking-mode="Position">
+                <ui:VisualElement class="catalog-header" picking-mode="Ignore">
+                    <ui:Label name="catalog-category-title" text="PÁTIOS E VAGAS" class="catalog-title" picking-mode="Ignore" />
+                    <ui:Label text="Clique para pré-visualizar no grid de 5 m" class="catalog-hint" picking-mode="Ignore" />
+                </ui:VisualElement>
+
+                <ui:VisualElement name="catalog-cards-row" class="catalog-cards-row" picking-mode="Ignore" />
+            </ui:VisualElement>
+
+            <ui:VisualElement name="bottom-dock" class="bottom-dock" picking-mode="Position">
+                <ui:Button name="btn-cat-runways" class="dock-btn">
+                    <ui:VisualElement class="dock-icon icon-runway" picking-mode="Ignore" />
+                    <ui:Label text="Pistas" class="dock-label" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="btn-cat-taxiways" class="dock-btn">
+                    <ui:VisualElement class="dock-icon icon-taxiway" picking-mode="Ignore" />
+                    <ui:Label text="Taxiways" class="dock-label" picking-mode="Ignore" />
+                </ui:Button>
+                <ui:Button name="btn-cat-aprons" class="dock-btn">
+                    <ui:VisualElement class="dock-icon icon-apron" picking-mode="Ignore" />
+                    <ui:Label text="Pátios e Vagas" class="dock-label" picking-mode="Ignore" />
+                </ui:Button>
+
+                <ui:Button name="btn-catalog-close" text="Recolher" class="dock-collapse-btn is-hidden" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+    </ui:VisualElement>
+</ui:UXML>

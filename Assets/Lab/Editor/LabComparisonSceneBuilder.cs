@@ -1,17 +1,21 @@
 using System.IO;
+using AirportDominion.Lab.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.UIElements;
 
 namespace AirportDominion.Lab.Editor
 {
     /// <summary>
-    /// Assembles the reproducible Etapa 3 v2 comparison scene (Assets/Lab/Scenes/LabComparison.unity):
-    /// dramatic 4 x 4 km terrain (2049, 4 real 2K Poly Haven PBR layers), 20 x 20 km hillshaded horizon,
-    /// dense GPU-instanced forest (15k-22k+ photogrammetric Poly Haven trees/shrubs),
-    /// camera-relative 4K cascaded shadows, moderate SSAO, vivid ACES grading, and optional -captureViews hook.
+    /// Assembles the reproducible Etapa 4 comparison scene (Assets/Lab/Scenes/LabComparison.unity):
+    /// Etapa 3 v2 environment + real Poly Haven dense forest + UI Toolkit HUD (PanelSettings +
+    /// LabHud.uxml + SVG icons), isolated 3D RenderTexture thumbnail studio (layer 31),
+    /// terrain-conforming 5 m grid & ghost preview, and InputSystem EventSystem.
     /// </summary>
     public static class LabComparisonSceneBuilder
     {
@@ -21,14 +25,18 @@ namespace AirportDominion.Lab.Editor
         private const string LabVolumeProfilePath = "Assets/Lab/Generated/LabDaytimeVolumeProfile.asset";
         private const string PcRpAssetPath = "Assets/Settings/PC_RPAsset.asset";
         private const string PcRendererAssetPath = "Assets/Settings/PC_Renderer.asset";
+        private const string HudUxmlPath = "Assets/Lab/UI/LabHud.uxml";
+        private const string ParkingStandPrefabPath = "Assets/Lab/Prefabs/PF_ParkingStand_25x30.prefab";
 
-        [MenuItem("Airport Dominion/Rebuild Comparison Scene (Etapa 3 v2)")]
+        [MenuItem("Airport Dominion/Rebuild Comparison Scene (Etapa 4)")]
         public static void BuildComparisonScene()
         {
             Directory.CreateDirectory(SceneFolder);
             Directory.CreateDirectory("Assets/Lab/Generated/Materials");
 
             LabMaterialFactory.LabMaterialSet materials = LabMaterialFactory.EnsureAllMaterials();
+            PanelSettings panelSettings = LabUiAssetBuilder.EnsureUiAssets();
+            LabUiAssetBuilder.UiOverlayMaterials overlayMats = LabUiAssetBuilder.EnsureOverlayMaterials();
             ConfigureUrpQualityForAerialRealism();
             ConfigureModerateSsao();
             VolumeProfile daytimeVolume = EnsureDaytimeVolumeProfile();
@@ -55,12 +63,13 @@ namespace AirportDominion.Lab.Editor
             infraRoot.transform.SetParent(worldRoot.transform, false);
             LabInfrastructureBuilder.BuildAllInfrastructure(infraRoot.transform, materials, metrics);
 
-            // Oblique orthographic camera with dynamic rig distance (so 4K shadows cover the ground!)
+            // Oblique orthographic camera with dynamic rig distance (excludes thumbnail studio layer 31)
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             camGo.transform.SetParent(worldRoot.transform, false);
             var camera = camGo.AddComponent<Camera>();
             camera.clearFlags = CameraClearFlags.Skybox;
             camera.backgroundColor = new Color(0.68f, 0.78f, 0.88f, 1f);
+            camera.cullingMask &= ~(1 << LabThumbnailRenderer.StudioLayer);
             camGo.AddComponent<AudioListener>();
 
             var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
@@ -77,6 +86,67 @@ namespace AirportDominion.Lab.Editor
                 playableTerrain,
                 orthoController
             );
+
+            // EventSystem using the project's Input System package (activeInputHandler = 1)
+            var esGo = new GameObject("EventSystem");
+            esGo.AddComponent<EventSystem>();
+            esGo.AddComponent<InputSystemUIInputModule>();
+
+            // Isolated 3D thumbnail studio (layer 31, Y = -500 m)
+            var thumbGo = new GameObject("LabThumbnailStudio");
+            thumbGo.transform.SetParent(worldRoot.transform, false);
+            var thumbRenderer = thumbGo.AddComponent<LabThumbnailRenderer>();
+            var standPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ParkingStandPrefabPath);
+            thumbRenderer.ConfigureAssets(
+                materials.RunwayAsphaltMaterial,
+                materials.ShoulderAsphaltMaterial,
+                materials.TaxiwayAsphaltMaterial,
+                materials.ApronConcreteMaterial,
+                materials.MarkingWhiteMaterial,
+                materials.MarkingYellowMaterial,
+                materials.MarkingRedMaterial,
+                materials.ServiceDarkMaterial,
+                standPrefab
+            );
+
+            // Local 5 m terrain-conforming grid + ghost preview
+            var previewGo = new GameObject("LabBuildPreview");
+            previewGo.transform.SetParent(worldRoot.transform, false);
+            var previewController = previewGo.AddComponent<LabBuildPreviewController>();
+            previewController.Configure(
+                playableTerrain,
+                orthoController,
+                overlayMats.PreviewValid,
+                overlayMats.PreviewInvalid,
+                overlayMats.PreviewOutlineValid,
+                overlayMats.PreviewOutlineInvalid,
+                overlayMats.GridMinor,
+                overlayMats.GridMajor
+            );
+
+            // UI Toolkit HUD (UIDocument configured via both direct API and SerializedObject)
+            var hudGo = new GameObject("LabHud");
+            var uiDoc = hudGo.AddComponent<UIDocument>();
+            var hudUxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(HudUxmlPath);
+            var reloadedPanelSettings = AssetDatabase.LoadAssetAtPath<PanelSettings>("Assets/Lab/UI/LabPanelSettings.asset");
+            if (reloadedPanelSettings == null) reloadedPanelSettings = panelSettings;
+
+            uiDoc.panelSettings = reloadedPanelSettings;
+            uiDoc.visualTreeAsset = hudUxml;
+
+            var docSo = new SerializedObject(uiDoc);
+            docSo.Update();
+            SerializedProperty psProp = docSo.FindProperty("m_PanelSettings");
+            if (psProp != null) psProp.objectReferenceValue = reloadedPanelSettings;
+            SerializedProperty srcProp = docSo.FindProperty("sourceAsset");
+            if (srcProp != null) srcProp.objectReferenceValue = hudUxml;
+            docSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(uiDoc);
+
+            Debug.Log($"[LabComparisonSceneBuilder] UIDocument wired: panelSettings={(uiDoc.panelSettings != null ? uiDoc.panelSettings.name : "NULL")}, uxml={(uiDoc.visualTreeAsset != null ? uiDoc.visualTreeAsset.name : "NULL")}");
+
+            var hudController = hudGo.AddComponent<LabHudController>();
+            hudController.Configure(orthoController, metrics, previewController, thumbRenderer);
 
             RenderSettings.sun = sun;
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -97,7 +167,7 @@ namespace AirportDominion.Lab.Editor
                 $"Vegetation: trees={vd?.totalTrees ?? 0}, shrubs={vd?.totalShrubs ?? 0}, sectors={vd?.sectors?.Length ?? 0} | " +
                 $"Runway: {metrics.RunwayAreaSqM:N0} m2 | Taxiway: {metrics.TaxiwayAreaSqM:N0} m2 | " +
                 $"Apron: {metrics.ApronAreaSqM:N0} m2 | Total Paved: {metrics.TotalPavedAreaSqM:N0} m2 | " +
-                $"Stands: {metrics.ParkingStandCount} | Bookmarks: {orthoController.Bookmarks.Length}"
+                $"Stands: {metrics.ParkingStandCount} | Bookmarks: {orthoController.Bookmarks.Length} | HUD: {(hudUxml != null ? "OK" : "MISSING")}"
             );
         }
 
@@ -105,7 +175,6 @@ namespace AirportDominion.Lab.Editor
         {
             var sunGo = new GameObject("DirectionalSun");
             sunGo.transform.SetParent(parent, false);
-            // Crisp oblique daylight casting bold sculptural tree & mountain shadows
             sunGo.transform.rotation = Quaternion.Euler(32f, 128f, 0f);
 
             var sun = sunGo.AddComponent<Light>();
@@ -138,13 +207,11 @@ namespace AirportDominion.Lab.Editor
                 RenderSettings.skybox = skyMat;
             }
 
-            // Natural blue sky fill + subtle earthy ground bounce for rich shadow contrast
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.50f, 0.66f, 0.88f, 1f);
             RenderSettings.ambientEquatorColor = new Color(0.60f, 0.66f, 0.64f, 1f);
             RenderSettings.ambientGroundColor = new Color(0.22f, 0.25f, 0.19f, 1f);
 
-            // Clean natural atmospheric depth
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.68f, 0.78f, 0.88f, 1f);
@@ -220,7 +287,6 @@ namespace AirportDominion.Lab.Editor
             var rpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PcRpAssetPath);
             if (rpAsset == null) return;
 
-            // Generous 2,400 m shadow distance + balanced 4-cascade splits paired with dynamic rigDistance
             rpAsset.shadowDistance = 2400f;
             rpAsset.shadowCascadeCount = 4;
             rpAsset.cascade4Split = new Vector3(0.14f, 0.34f, 0.62f);

@@ -16,6 +16,7 @@ namespace AirportDominion.Lab.Editor
         private const string EmptyBuildOutputPath = "Builds/EmptyPlayer/AirportDominionUnityLab.exe";
         private const string Etapa2BuildOutputPath = "Builds/Etapa2Player/AirportDominionUnityLab.exe";
         private const string Etapa3BuildOutputPath = "Builds/Etapa3Player/AirportDominionUnityLab.exe";
+        private const string Etapa4BuildOutputPath = "Builds/Etapa4Player/AirportDominionUnityLab.exe";
 
         [MenuItem("Airport Dominion/Build Empty Windows x64 (Mono)")]
         public static void BuildEmptyWindows64Mono()
@@ -42,6 +43,15 @@ namespace AirportDominion.Lab.Editor
             LabComparisonSceneBuilder.BuildComparisonScene();
             AssetDatabase.SaveAssets();
             RunWindows64Build(Etapa3BuildOutputPath);
+        }
+
+        [MenuItem("Airport Dominion/Rebuild Etapa 4 Scene & Build Windows x64 (Mono)")]
+        public static void BuildEtapa4Windows64Mono()
+        {
+            EnsureBaselineProjectSettings();
+            LabComparisonSceneBuilder.BuildComparisonScene();
+            AssetDatabase.SaveAssets();
+            RunWindows64Build(Etapa4BuildOutputPath);
         }
 
         private static void RunWindows64Build(string outputPath)
