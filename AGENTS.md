@@ -4,10 +4,11 @@
 
 ## Propósito e Escopo do Projeto
 
-- Use `README.md`, `docs/PLANO-TECNICO.md`, `docs/DIRECAO-ARTISTICA.md` e `docs/VALIDACAO.md` como referências de direção técnica, visual e de benchmark.
-- Esta é a **frente ativa** de prova de conceito em **Unity 6 LTS (6000.7.1f1), C# e URP**.
+- Use `docs/DECISAO-MIGRACAO.md`, `docs/ARQUITETURA-UNITY.md`, `docs/DIRECAO-ARTISTICA.md` e `docs/BENCHMARK-ETAPA5.md` como referências principais de arquitetura, direção visual e desempenho.
+- Este é o **projeto definitivo ativo em Unity 6.7 LTS (`6000.7.1f1`), C# e URP (`17.7.0`)** (migração aprovada em 2026-12-19, **Opção A**).
 - O protótipo anterior em Godot (`..\Airport-Dominion`, commit `fff44a9`) está congelado como referência de regras/design; não altere o repositório Godot salvo ordem explícita do usuário.
-- Mantenha a PoC focada em ambiente, realismo visual, leitura da infraestrutura, HUD em UI Toolkit e medição em 1920 × 1080 (RX 6600). Simulação de aeronaves, economia completa e migração total das regras ficam para depois da aprovação desta PoC.
+- O código de produção vive em `Assets/Game/` com Assembly Definitions modulares (`AirportDominion.Core`, `AirportDominion.Game`, `AirportDominion.Game.Editor`, `AirportDominion.Tests.EditMode`). `Assets/Lab/` é preservado como cena de regressão visual e benchmark (`LabComparison.unity`).
+- Regra de gameplay aprovada: **ferramenta dedicada e paga de Desmatar** (obrigatória antes de construir sobre floresta, cobrando créditos por célula florestada).
 
 ## Protocolo Obrigatório (Início e Handoff)
 
@@ -25,7 +26,7 @@
 
 ## Regras Técnicas e Arquiteturais
 
-- Organize cenas, scripts de câmera, apresentação, HUD e instrumentação em `Assets/Lab/` de forma modular (arquivos pequenos e responsabilidades separadas).
+- Organize o código definitivo de produção em `Assets/Game/` (Core puro em `AirportDominion.Core`, apresentação em `Assets/Game/Runtime/`, editor em `Assets/Game/Editor/` e testes em `Assets/Game/Tests/EditMode/`). Mantenha `Assets/Lab/` preservado para regressão visual e benchmark.
 - Não instale ferramentas externas, novos pacotes Unity ou mude o pipeline gráfico (ex.: Direct3D 11/Forward para DX12/Forward+) sem apresentar justificativa e aguardar aprovação.
 - Sempre preserve arquivos `.meta` do Unity junto aos seus respectivos assets/scripts para não quebrar referências de GUID.
 - Comunique-se sempre em português brasileiro e, ao entregar, resuma alterações, arquivos modificados, validações e pendências.
