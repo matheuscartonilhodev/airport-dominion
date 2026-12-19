@@ -15,8 +15,8 @@ namespace AirportDominion.Lab
 
         public const int TerrainHeightmapResolution = 2049;
         public const int TerrainAlphamapResolution = 1024;
-        public const float TerrainMaxHeight = 140f;
-        public const float AirportElevation = 18f;
+        public const float TerrainMaxHeight = 260f;
+        public const float AirportElevation = 42f;
 
         public const float PeripheralOuterHalfSize = 10000f; // 20 x 20 km horizon extent
 

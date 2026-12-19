@@ -87,10 +87,10 @@ namespace AirportDominion.Lab.Editor
 
             data.terrainLayers = new[]
             {
-                materials.MeadowLushLayer,
-                materials.MeadowDryLayer,
-                materials.SoilEarthLayer,
-                materials.ForestFloorLayer
+                materials.LushGrassLayer,
+                materials.ForestFloorLayer,
+                materials.CliffRockLayer,
+                materials.EarthGravelLayer
             };
 
             int alphaRes = LabGridConfig.TerrainAlphamapResolution;
@@ -116,16 +116,16 @@ namespace AirportDominion.Lab.Editor
                         worldZ,
                         worldHeight,
                         slope,
-                        out float wLush,
-                        out float wDry,
-                        out float wSoil,
-                        out float wForest
+                        out float wGrass,
+                        out float wForest,
+                        out float wRock,
+                        out float wGravel
                     );
 
-                    alphamaps[z, x, 0] = wLush;
-                    alphamaps[z, x, 1] = wDry;
-                    alphamaps[z, x, 2] = wSoil;
-                    alphamaps[z, x, 3] = wForest;
+                    alphamaps[z, x, 0] = wGrass;
+                    alphamaps[z, x, 1] = wForest;
+                    alphamaps[z, x, 2] = wRock;
+                    alphamaps[z, x, 3] = wGravel;
                 }
             }
 

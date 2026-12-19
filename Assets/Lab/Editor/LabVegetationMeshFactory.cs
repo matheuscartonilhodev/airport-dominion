@@ -7,11 +7,13 @@ using UnityEngine.Rendering;
 namespace AirportDominion.Lab.Editor
 {
     /// <summary>
-    /// Procedurally generates clean botanical alpha-cutout textures, GPU-instanced URP Lit materials,
-    /// multi-LOD meshes (trunk + foliage cards/clusters), and 5 substitutable LODGroup prefabs.
+    /// Extracts real CC0 photogrammetric twigs and leaves from Poly Haven atlases, composes
+    /// dense alpha-cutout RGBA branch cards (+ matching normal maps) with 8-pass alpha color
+    /// bleeding for crisp mipmaps, and generates 4 high-density LODGroup tree/shrub prefabs.
     /// </summary>
     public static class LabVegetationMeshFactory
     {
+        private const string FoliageSrcRoot = "Assets/Lab/External/PolyHaven/Foliage";
         private const string TexturesRoot = "Assets/Lab/Generated/Textures";
         private const string MaterialsRoot = "Assets/Lab/Generated/Materials";
         private const string MeshesRoot = "Assets/Lab/Generated/Meshes/Vegetation";
@@ -19,15 +21,24 @@ namespace AirportDominion.Lab.Editor
 
         public sealed class VegetationLibrary
         {
-            public LabVegetationData.SpeciesDef Broadleaf;
-            public LabVegetationData.SpeciesDef Conifer;
-            public LabVegetationData.SpeciesDef Slender;
+            public LabVegetationData.SpeciesDef Fir;
+            public LabVegetationData.SpeciesDef BroadleafA;
+            public LabVegetationData.SpeciesDef BroadleafB;
             public LabVegetationData.SpeciesDef Shrub;
-            public LabVegetationData.SpeciesDef GrassTuft;
 
             public LabVegetationData.SpeciesDef[] ToArray()
             {
-                return new[] { Broadleaf, Conifer, Slender, Shrub, GrassTuft };
+                return new[] { Fir, BroadleafA, BroadleafB, Shrub };
+            }
+        }
+
+        private readonly struct AtlasSprite
+        {
+            public readonly int X, Y, W, H;
+            public readonly bool Flipped;
+            public AtlasSprite(int x, int y, int w, int h, bool flipped = false)
+            {
+                X = x; Y = y; W = w; H = h; Flipped = flipped;
             }
         }
 
@@ -38,123 +49,102 @@ namespace AirportDominion.Lab.Editor
             EnsureFolder(MeshesRoot);
             EnsureFolder(PrefabsRoot);
 
-            Texture2D barkTex = EnsureBarkTexture();
-            Texture2D broadleafTex = EnsureBroadleafTexture();
-            Texture2D coniferTex = EnsureConiferTexture();
-            Texture2D shrubTex = EnsureShrubTexture();
-            Texture2D grassTex = EnsureGrassTuftTexture();
+            // Real bark textures from Poly Haven fir_tree_01
+            ConfigureTexture($"{FoliageSrcRoot}/fir_tree_01_bark_diff_1k.png", false, true, TextureWrapMode.Repeat, false);
+            ConfigureTexture($"{FoliageSrcRoot}/fir_tree_01_bark_nor_gl_1k.png", true, false, TextureWrapMode.Repeat, false);
+            Texture2D barkDiff = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FoliageSrcRoot}/fir_tree_01_bark_diff_1k.png");
+            Texture2D barkNorm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FoliageSrcRoot}/fir_tree_01_bark_nor_gl_1k.png");
 
-            Material barkMat = CreateOrUpdateBarkMaterial(MaterialsRoot + "/M_VegBark.mat", barkTex);
-            Material broadleafMat = CreateOrUpdateFoliageMaterial(
-                MaterialsRoot + "/M_VegBroadleaf.mat",
-                broadleafTex,
-                new Color(0.86f, 0.90f, 0.80f, 1f),
-                0.42f
-            );
-            Material coniferMat = CreateOrUpdateFoliageMaterial(
-                MaterialsRoot + "/M_VegConifer.mat",
-                coniferTex,
-                new Color(0.80f, 0.88f, 0.82f, 1f),
-                0.40f
-            );
-            Material slenderMat = CreateOrUpdateFoliageMaterial(
-                MaterialsRoot + "/M_VegSlender.mat",
-                broadleafTex,
-                new Color(0.95f, 0.96f, 0.78f, 1f),
-                0.44f
-            );
-            Material shrubMat = CreateOrUpdateFoliageMaterial(
-                MaterialsRoot + "/M_VegShrub.mat",
-                shrubTex,
-                new Color(0.86f, 0.90f, 0.78f, 1f),
-                0.42f
-            );
-            Material grassMat = CreateOrUpdateFoliageMaterial(
-                MaterialsRoot + "/M_VegGrassTuft.mat",
-                grassTex,
-                new Color(0.90f, 0.93f, 0.76f, 1f),
-                0.38f
-            );
+            // Extract real photogrammetric branch/leaf clusters with alpha dilation
+            BakeFirTwigCard(out Texture2D firDiff, out Texture2D firNorm);
+            BakeBroadleafACard(out Texture2D leafADiff, out Texture2D leafANorm);
+            BakeBroadleafBCard(out Texture2D leafBDiff, out Texture2D leafBNorm);
+            BakeShrubCard(out Texture2D shrubDiff);
+
+            Material barkMat = CreateOrUpdateBarkMaterial(MaterialsRoot + "/M_VegBark.mat", barkDiff, barkNorm);
+            Material firMat = CreateOrUpdateFoliageMaterial(MaterialsRoot + "/M_VegFir.mat", firDiff, firNorm, new Color(0.95f, 1.0f, 0.94f, 1f), 0.36f, 0.14f);
+            Material leafAMat = CreateOrUpdateFoliageMaterial(MaterialsRoot + "/M_VegBroadleafA.mat", leafADiff, leafANorm, new Color(0.96f, 1.02f, 0.90f, 1f), 0.38f, 0.16f);
+            Material leafBMat = CreateOrUpdateFoliageMaterial(MaterialsRoot + "/M_VegBroadleafB.mat", leafBDiff, leafBNorm, new Color(1.02f, 1.04f, 0.84f, 1f), 0.38f, 0.16f);
+            Material shrubMat = CreateOrUpdateFoliageMaterial(MaterialsRoot + "/M_VegShrub.mat", shrubDiff, null, new Color(0.92f, 0.98f, 0.84f, 1f), 0.38f, 0.12f);
 
             var lib = new VegetationLibrary
             {
-                Broadleaf = BuildBroadleafSpecies(barkMat, broadleafMat),
-                Conifer = BuildConiferSpecies(barkMat, coniferMat),
-                Slender = BuildSlenderSpecies(barkMat, slenderMat),
-                Shrub = BuildShrubSpecies(shrubMat),
-                GrassTuft = BuildGrassTuftSpecies(grassMat)
+                Fir = BuildFirSpecies(barkMat, firMat),
+                BroadleafA = BuildBroadleafASpecies(barkMat, leafAMat),
+                BroadleafB = BuildBroadleafBSpecies(barkMat, leafBMat),
+                Shrub = BuildShrubSpecies(shrubMat)
             };
 
             AssetDatabase.SaveAssets();
             return lib;
         }
 
-        private static LabVegetationData.SpeciesDef BuildBroadleafSpecies(Material barkMat, Material foliageMat)
+        private static LabVegetationData.SpeciesDef BuildFirSpecies(Material barkMat, Material foliageMat)
         {
             var def = new LabVegetationData.SpeciesDef
             {
-                id = "tree_broadleaf",
+                id = "tree_fir",
                 trunkMaterial = barkMat,
                 foliageMaterial = foliageMat,
                 castShadows = true,
-                lod0MaxOrthoSize = 115f,
+                lod0MaxOrthoSize = 140f,
                 lod1MaxOrthoSize = 310f,
-                maxCullOrthoSize = 950f,
-                maxCullDistanceFromFocus = 2900f,
-                trunkLod0 = SaveMesh("Mesh_Broadleaf_Trunk_LOD0", BuildTrunkMesh(0.45f, 0.22f, 5.2f, 6, includeForks: true, seed: 11)),
-                trunkLod1 = SaveMesh("Mesh_Broadleaf_Trunk_LOD1", BuildTrunkMesh(0.44f, 0.24f, 5.0f, 4, includeForks: false, seed: 11)),
-                trunkLod2 = SaveMesh("Mesh_Broadleaf_Trunk_LOD2", BuildTrunkMesh(0.46f, 0.28f, 4.8f, 3, includeForks: false, seed: 11)),
-                foliageLod0 = SaveMesh("Mesh_Broadleaf_Foliage_LOD0", BuildBroadleafCrown(cardCount: 14, baseHeight: 4.1f, crownRadius: 4.2f, crownHeight: 5.8f, includeCore: true, seed: 101)),
-                foliageLod1 = SaveMesh("Mesh_Broadleaf_Foliage_LOD1", BuildBroadleafCrown(cardCount: 7, baseHeight: 4.0f, crownRadius: 4.3f, crownHeight: 5.8f, includeCore: false, seed: 101)),
-                foliageLod2 = SaveMesh("Mesh_Broadleaf_Foliage_LOD2", BuildSimpleBillboardCluster(baseHeight: 4.1f, radius: 4.2f, height: 5.8f, cardCount: 3, seed: 101))
+                maxCullOrthoSize = 1050f,
+                maxCullDistanceFromFocus = 3400f,
+                trunkLod0 = SaveMesh("Mesh_Fir_Trunk_LOD0", BuildTrunkMesh(0.42f, 0.08f, 13.5f, 6, includeForks: false, seed: 23)),
+                trunkLod1 = SaveMesh("Mesh_Fir_Trunk_LOD1", BuildTrunkMesh(0.42f, 0.11f, 13.0f, 4, includeForks: false, seed: 23)),
+                trunkLod2 = SaveMesh("Mesh_Fir_Trunk_LOD2", BuildTrunkMesh(0.44f, 0.15f, 12.2f, 3, includeForks: false, seed: 23)),
+                foliageLod0 = SaveMesh("Mesh_Fir_Foliage_LOD0", BuildConiferCrown(tiers: 7, baseHeight: 2.0f, totalHeight: 15.2f, baseRadius: 4.5f, cardsPerTier: 6, seed: 202)),
+                foliageLod1 = SaveMesh("Mesh_Fir_Foliage_LOD1", BuildConiferCrown(tiers: 4, baseHeight: 2.2f, totalHeight: 14.8f, baseRadius: 4.6f, cardsPerTier: 4, seed: 202)),
+                foliageLod2 = SaveMesh("Mesh_Fir_Foliage_LOD2", BuildSimpleCrossCluster(baseHeight: 2.0f, radius: 4.1f, height: 14.8f, seed: 202))
             };
-            BuildLodPrefab(PrefabsRoot + "/PF_Tree_Broadleaf.prefab", def);
+            BuildLodPrefab(PrefabsRoot + "/PF_Tree_Fir.prefab", def);
             return def;
         }
 
-        private static LabVegetationData.SpeciesDef BuildConiferSpecies(Material barkMat, Material foliageMat)
+        private static LabVegetationData.SpeciesDef BuildBroadleafASpecies(Material barkMat, Material foliageMat)
         {
             var def = new LabVegetationData.SpeciesDef
             {
-                id = "tree_conifer",
+                id = "tree_broadleaf_a",
                 trunkMaterial = barkMat,
                 foliageMaterial = foliageMat,
                 castShadows = true,
-                lod0MaxOrthoSize = 115f,
+                lod0MaxOrthoSize = 140f,
                 lod1MaxOrthoSize = 310f,
-                maxCullOrthoSize = 950f,
-                maxCullDistanceFromFocus = 2900f,
-                trunkLod0 = SaveMesh("Mesh_Conifer_Trunk_LOD0", BuildTrunkMesh(0.38f, 0.11f, 9.8f, 6, includeForks: false, seed: 23)),
-                trunkLod1 = SaveMesh("Mesh_Conifer_Trunk_LOD1", BuildTrunkMesh(0.38f, 0.14f, 9.4f, 4, includeForks: false, seed: 23)),
-                trunkLod2 = SaveMesh("Mesh_Conifer_Trunk_LOD2", BuildTrunkMesh(0.40f, 0.18f, 9.0f, 3, includeForks: false, seed: 23)),
-                foliageLod0 = SaveMesh("Mesh_Conifer_Foliage_LOD0", BuildConiferCrown(tiers: 5, baseHeight: 2.3f, totalHeight: 11.4f, baseRadius: 3.5f, cardsPerTier: 5, seed: 202)),
-                foliageLod1 = SaveMesh("Mesh_Conifer_Foliage_LOD1", BuildConiferCrown(tiers: 3, baseHeight: 2.5f, totalHeight: 11.0f, baseRadius: 3.6f, cardsPerTier: 3, seed: 202)),
-                foliageLod2 = SaveMesh("Mesh_Conifer_Foliage_LOD2", BuildSimpleBillboardCluster(baseHeight: 2.2f, radius: 3.1f, height: 11.2f, cardCount: 3, seed: 202))
+                maxCullOrthoSize = 1050f,
+                maxCullDistanceFromFocus = 3400f,
+                trunkLod0 = SaveMesh("Mesh_BroadleafA_Trunk_LOD0", BuildTrunkMesh(0.48f, 0.19f, 6.2f, 6, includeForks: true, seed: 11)),
+                trunkLod1 = SaveMesh("Mesh_BroadleafA_Trunk_LOD1", BuildTrunkMesh(0.48f, 0.22f, 5.8f, 4, includeForks: false, seed: 11)),
+                trunkLod2 = SaveMesh("Mesh_BroadleafA_Trunk_LOD2", BuildTrunkMesh(0.50f, 0.26f, 5.5f, 3, includeForks: false, seed: 11)),
+                foliageLod0 = SaveMesh("Mesh_BroadleafA_Foliage_LOD0", BuildBroadleafCrown(cardCount: 22, baseHeight: 4.2f, crownRadius: 5.4f, crownHeight: 8.6f, includeCore: true, seed: 101)),
+                foliageLod1 = SaveMesh("Mesh_BroadleafA_Foliage_LOD1", BuildBroadleafCrown(cardCount: 10, baseHeight: 4.2f, crownRadius: 5.5f, crownHeight: 8.6f, includeCore: false, seed: 101)),
+                foliageLod2 = SaveMesh("Mesh_BroadleafA_Foliage_LOD2", BuildSimpleCrossCluster(baseHeight: 4.2f, radius: 5.2f, height: 8.4f, seed: 101))
             };
-            BuildLodPrefab(PrefabsRoot + "/PF_Tree_Conifer.prefab", def);
+            BuildLodPrefab(PrefabsRoot + "/PF_Tree_BroadleafA.prefab", def);
             return def;
         }
 
-        private static LabVegetationData.SpeciesDef BuildSlenderSpecies(Material barkMat, Material foliageMat)
+        private static LabVegetationData.SpeciesDef BuildBroadleafBSpecies(Material barkMat, Material foliageMat)
         {
             var def = new LabVegetationData.SpeciesDef
             {
-                id = "tree_slender",
+                id = "tree_broadleaf_b",
                 trunkMaterial = barkMat,
                 foliageMaterial = foliageMat,
                 castShadows = true,
-                lod0MaxOrthoSize = 115f,
+                lod0MaxOrthoSize = 140f,
                 lod1MaxOrthoSize = 310f,
-                maxCullOrthoSize = 950f,
-                maxCullDistanceFromFocus = 2900f,
-                trunkLod0 = SaveMesh("Mesh_Slender_Trunk_LOD0", BuildTrunkMesh(0.30f, 0.13f, 6.4f, 5, includeForks: true, seed: 37)),
-                trunkLod1 = SaveMesh("Mesh_Slender_Trunk_LOD1", BuildTrunkMesh(0.30f, 0.15f, 6.2f, 4, includeForks: false, seed: 37)),
-                trunkLod2 = SaveMesh("Mesh_Slender_Trunk_LOD2", BuildTrunkMesh(0.32f, 0.18f, 6.0f, 3, includeForks: false, seed: 37)),
-                foliageLod0 = SaveMesh("Mesh_Slender_Foliage_LOD0", BuildBroadleafCrown(cardCount: 11, baseHeight: 4.9f, crownRadius: 2.8f, crownHeight: 6.4f, includeCore: true, seed: 303)),
-                foliageLod1 = SaveMesh("Mesh_Slender_Foliage_LOD1", BuildBroadleafCrown(cardCount: 6, baseHeight: 4.9f, crownRadius: 2.9f, crownHeight: 6.4f, includeCore: false, seed: 303)),
-                foliageLod2 = SaveMesh("Mesh_Slender_Foliage_LOD2", BuildSimpleBillboardCluster(baseHeight: 4.9f, radius: 2.8f, height: 6.4f, cardCount: 3, seed: 303))
+                maxCullOrthoSize = 1050f,
+                maxCullDistanceFromFocus = 3400f,
+                trunkLod0 = SaveMesh("Mesh_BroadleafB_Trunk_LOD0", BuildTrunkMesh(0.38f, 0.16f, 6.0f, 6, includeForks: true, seed: 37)),
+                trunkLod1 = SaveMesh("Mesh_BroadleafB_Trunk_LOD1", BuildTrunkMesh(0.38f, 0.18f, 5.6f, 4, includeForks: false, seed: 37)),
+                trunkLod2 = SaveMesh("Mesh_BroadleafB_Trunk_LOD2", BuildTrunkMesh(0.40f, 0.22f, 5.4f, 3, includeForks: false, seed: 37)),
+                foliageLod0 = SaveMesh("Mesh_BroadleafB_Foliage_LOD0", BuildBroadleafCrown(cardCount: 20, baseHeight: 4.0f, crownRadius: 4.8f, crownHeight: 7.8f, includeCore: true, seed: 303)),
+                foliageLod1 = SaveMesh("Mesh_BroadleafB_Foliage_LOD1", BuildBroadleafCrown(cardCount: 9, baseHeight: 4.0f, crownRadius: 4.9f, crownHeight: 7.8f, includeCore: false, seed: 303)),
+                foliageLod2 = SaveMesh("Mesh_BroadleafB_Foliage_LOD2", BuildSimpleCrossCluster(baseHeight: 4.0f, radius: 4.6f, height: 7.6f, seed: 303))
             };
-            BuildLodPrefab(PrefabsRoot + "/PF_Tree_Slender.prefab", def);
+            BuildLodPrefab(PrefabsRoot + "/PF_Tree_BroadleafB.prefab", def);
             return def;
         }
 
@@ -162,40 +152,379 @@ namespace AirportDominion.Lab.Editor
         {
             var def = new LabVegetationData.SpeciesDef
             {
-                id = "shrub_cluster",
+                id = "shrub_forest",
                 trunkMaterial = null,
                 foliageMaterial = shrubMat,
                 castShadows = true,
                 lod0MaxOrthoSize = 95f,
-                lod1MaxOrthoSize = 230f,
-                maxCullOrthoSize = 360f,
-                maxCullDistanceFromFocus = 1450f,
-                foliageLod0 = SaveMesh("Mesh_Shrub_LOD0", BuildBroadleafCrown(cardCount: 6, baseHeight: 0.05f, crownRadius: 1.55f, crownHeight: 1.75f, includeCore: false, seed: 404)),
-                foliageLod1 = SaveMesh("Mesh_Shrub_LOD1", BuildSimpleBillboardCluster(baseHeight: 0.05f, radius: 1.55f, height: 1.75f, cardCount: 3, seed: 404)),
+                lod1MaxOrthoSize = 210f,
+                maxCullOrthoSize = 320f,
+                maxCullDistanceFromFocus = 1400f,
+                foliageLod0 = SaveMesh("Mesh_ShrubForest_LOD0", BuildBroadleafCrown(cardCount: 9, baseHeight: 0.0f, crownRadius: 2.2f, crownHeight: 2.4f, includeCore: false, seed: 404)),
+                foliageLod1 = SaveMesh("Mesh_ShrubForest_LOD1", BuildSimpleCrossCluster(baseHeight: 0.0f, radius: 2.1f, height: 2.3f, seed: 404)),
                 foliageLod2 = null
             };
-            BuildLodPrefab(PrefabsRoot + "/PF_Shrub_Cluster.prefab", def);
+            BuildLodPrefab(PrefabsRoot + "/PF_Shrub_Forest.prefab", def);
             return def;
         }
 
-        private static LabVegetationData.SpeciesDef BuildGrassTuftSpecies(Material grassMat)
+        /// <summary>
+        /// Crops the best real pine twig clusters from Poly Haven fir_tree_01_twig (ignoring the bark strip),
+        /// composites a lush fanned conifer bough, applies alpha color bleeding, and saves RGBA + Normal.
+        /// </summary>
+        private static void BakeFirTwigCard(out Texture2D outDiff, out Texture2D outNorm)
         {
-            var def = new LabVegetationData.SpeciesDef
+            string diffOut = $"{TexturesRoot}/Veg_FirTwig_RGBA.png";
+            string normOut = $"{TexturesRoot}/Veg_FirTwig_Norm.png";
+
+            Texture2D srcD = LoadDiskPng($"{FoliageSrcRoot}/fir_tree_01_twig_diff_1k.png", srgb: true);
+            Texture2D srcA = LoadDiskPng($"{FoliageSrcRoot}/fir_tree_01_twig_alpha_1k.png", srgb: false);
+            Texture2D srcN = LoadDiskPng($"{FoliageSrcRoot}/fir_tree_01_twig_nor_gl_1k.png", srgb: false);
+
+            int sw = srcD.width;
+            int sh = srcD.height;
+            Color32[] sd = srcD.GetPixels32();
+            Color32[] sa = srcA.GetPixels32();
+            Color32[] sn = srcN.GetPixels32();
+
+            // Coordinates in Unity bottom-up pixel space verified from fir_tree_01_twig_diff_1k.png:
+            // Large central-lower twig & upper-right twig (avoiding left bark strip u < 0.25)
+            int outSize = 512;
+            var dstD = new Color32[outSize * outSize];
+            var dstN = new Color32[outSize * outSize];
+            InitFlatNormal(dstN);
+
+            var mainTwig = new AtlasSprite((int)(sw * 0.27f), (int)(sh * 0.21f), (int)(sw * 0.40f), (int)(sh * 0.40f));
+            var sideTwig = new AtlasSprite((int)(sw * 0.62f), (int)(sh * 0.62f), (int)(sw * 0.37f), (int)(sh * 0.37f));
+            var lowRightTwig = new AtlasSprite((int)(sw * 0.61f), (int)(sh * 0.16f), (int)(sw * 0.37f), (int)(sh * 0.38f));
+
+            // Fan real photogrammetric twigs from bottom-center (0.5, 0.04) outward
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, mainTwig, 0.50f, 0.50f, 0.88f, 0f, alphaBoost: 1.15f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, sideTwig, 0.28f, 0.48f, 0.68f, 34f, alphaBoost: 1.15f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, lowRightTwig, 0.72f, 0.48f, 0.68f, -34f, alphaBoost: 1.15f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, sideTwig, 0.50f, 0.64f, 0.62f, 0f, alphaBoost: 1.2f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, lowRightTwig, 0.34f, 0.30f, 0.56f, 52f, alphaBoost: 1.15f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, sideTwig, 0.66f, 0.30f, 0.56f, -52f, alphaBoost: 1.15f);
+
+            DilateAlphaColors(dstD, outSize, passes: 8);
+            SaveTex(diffOut, dstD, outSize, isSrgb: true);
+            SaveTex(normOut, dstN, outSize, isSrgb: false);
+
+            Object.DestroyImmediate(srcD);
+            Object.DestroyImmediate(srcA);
+            Object.DestroyImmediate(srcN);
+
+            ConfigureTexture(diffOut, false, true, TextureWrapMode.Clamp, true);
+            ConfigureTexture(normOut, true, false, TextureWrapMode.Clamp, false);
+            outDiff = AssetDatabase.LoadAssetAtPath<Texture2D>(diffOut);
+            outNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(normOut);
+        }
+
+        /// <summary>
+        /// Builds a lush deciduous leaf-cluster bouquet from Poly Haven tree_small_02 real leaves & sprig.
+        /// </summary>
+        private static void BakeBroadleafACard(out Texture2D outDiff, out Texture2D outNorm)
+        {
+            string diffOut = $"{TexturesRoot}/Veg_BroadleafA_RGBA.png";
+            string normOut = $"{TexturesRoot}/Veg_BroadleafA_Norm.png";
+
+            Texture2D srcD = LoadDiskPng($"{FoliageSrcRoot}/tree_small_02_leaves_diff_1k.png", srgb: true);
+            Texture2D srcA = LoadDiskPng($"{FoliageSrcRoot}/tree_small_02_leaves_alpha_1k.png", srgb: false);
+            Texture2D srcN = LoadDiskPng($"{FoliageSrcRoot}/tree_small_02_leaves_nor_gl_1k.png", srgb: false);
+
+            int sw = srcD.width;
+            int sh = srcD.height;
+            Color32[] sd = srcD.GetPixels32();
+            Color32[] sa = srcA.GetPixels32();
+            Color32[] sn = srcN.GetPixels32();
+
+            int outSize = 512;
+            var dstD = new Color32[outSize * outSize];
+            var dstN = new Color32[outSize * outSize];
+            InitFlatNormal(dstN);
+
+            // Real multi-leaf sprig on right half of tree_small_02_leaves_diff_1k.png (bottom-up Y)
+            var mainSprig = new AtlasSprite((int)(sw * 0.54f), (int)(sh * 0.30f), (int)(sw * 0.33f), (int)(sh * 0.68f));
+            var leaves = new[]
             {
-                id = "grass_tuft",
-                trunkMaterial = null,
-                foliageMaterial = grassMat,
-                castShadows = false,
-                lod0MaxOrthoSize = 145f,
-                lod1MaxOrthoSize = 145f,
-                maxCullOrthoSize = 145f,
-                maxCullDistanceFromFocus = 450f,
-                foliageLod0 = SaveMesh("Mesh_GrassTuft_LOD0", BuildGrassTuftMesh()),
-                foliageLod1 = null,
-                foliageLod2 = null
+                new AtlasSprite((int)(sw * 0.03f), (int)(sh * 0.84f), (int)(sw * 0.21f), (int)(sh * 0.13f)),
+                new AtlasSprite((int)(sw * 0.01f), (int)(sh * 0.70f), (int)(sw * 0.22f), (int)(sh * 0.13f)),
+                new AtlasSprite((int)(sw * 0.04f), (int)(sh * 0.56f), (int)(sw * 0.21f), (int)(sh * 0.13f)),
+                new AtlasSprite((int)(sw * 0.03f), (int)(sh * 0.28f), (int)(sw * 0.22f), (int)(sh * 0.14f)),
+                new AtlasSprite((int)(sw * 0.24f), (int)(sh * 0.44f), (int)(sw * 0.20f), (int)(sh * 0.13f))
             };
-            BuildLodPrefab(PrefabsRoot + "/PF_Grass_Tuft.prefab", def);
-            return def;
+
+            var rng = new System.Random(1001);
+            // Core dense ring of sprigs forming a rich real canopy silhouette
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, mainSprig, 0.50f, 0.50f, 0.78f, 0f, alphaBoost: 1.0f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, mainSprig, 0.31f, 0.48f, 0.70f, 38f, alphaBoost: 1.0f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, mainSprig, 0.69f, 0.48f, 0.70f, -38f, alphaBoost: 1.0f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, mainSprig, 0.38f, 0.34f, 0.58f, 72f, alphaBoost: 1.0f);
+            BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, mainSprig, 0.62f, 0.34f, 0.58f, -72f, alphaBoost: 1.0f);
+
+            // Fill inner & outer perimeter with individual real photogrammetric leaves
+            for (int i = 0; i < 42; i++)
+            {
+                float r = Mathf.Sqrt((float)rng.NextDouble()) * 0.36f;
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float cx = 0.5f + Mathf.Cos(a) * r;
+                float cy = 0.5f + Mathf.Sin(a) * r;
+                float scale = Mathf.Lerp(0.18f, 0.28f, (float)rng.NextDouble());
+                float rot = (float)rng.NextDouble() * 360f;
+                var leaf = leaves[i % leaves.Length];
+                float shade = Mathf.Lerp(0.76f, 1.08f, (cy - 0.12f) / 0.76f);
+                BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, leaf, cx, cy, scale, rot, alphaBoost: 1.0f, tintMult: shade);
+            }
+
+            DilateAlphaColors(dstD, outSize, passes: 8);
+            SaveTex(diffOut, dstD, outSize, isSrgb: true);
+            SaveTex(normOut, dstN, outSize, isSrgb: false);
+
+            Object.DestroyImmediate(srcD);
+            Object.DestroyImmediate(srcA);
+            Object.DestroyImmediate(srcN);
+
+            ConfigureTexture(diffOut, false, true, TextureWrapMode.Clamp, true);
+            ConfigureTexture(normOut, true, false, TextureWrapMode.Clamp, false);
+            outDiff = AssetDatabase.LoadAssetAtPath<Texture2D>(diffOut);
+            outNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(normOut);
+        }
+
+        /// <summary>
+        /// Builds a lush warmer-olive broadleaf bouquet from the 8 real scanned leaves of Poly Haven island_tree_01.
+        /// </summary>
+        private static void BakeBroadleafBCard(out Texture2D outDiff, out Texture2D outNorm)
+        {
+            string diffOut = $"{TexturesRoot}/Veg_BroadleafB_RGBA.png";
+            string normOut = $"{TexturesRoot}/Veg_BroadleafB_Norm.png";
+
+            Texture2D srcD = LoadDiskPng($"{FoliageSrcRoot}/island_tree_01_leaves_diff_1k.png", srgb: true);
+            Texture2D srcA = LoadDiskPng($"{FoliageSrcRoot}/island_tree_01_leaves_alpha_1k.png", srgb: false);
+            Texture2D srcN = LoadDiskPng($"{FoliageSrcRoot}/island_tree_01_leaves_nor_gl_1k.png", srgb: false);
+
+            int sw = srcD.width;
+            int sh = srcD.height;
+            Color32[] sd = srcD.GetPixels32();
+            Color32[] sa = srcA.GetPixels32();
+            Color32[] sn = srcN.GetPixels32();
+
+            int outSize = 512;
+            var dstD = new Color32[outSize * outSize];
+            var dstN = new Color32[outSize * outSize];
+            InitFlatNormal(dstN);
+
+            // Top row (5 leaves) & bottom row (3 leaves) in bottom-up Unity UV coordinates
+            var leaves = new[]
+            {
+                new AtlasSprite((int)(sw * 0.01f), (int)(sh * 0.56f), (int)(sw * 0.14f), (int)(sh * 0.42f)),
+                new AtlasSprite((int)(sw * 0.16f), (int)(sh * 0.58f), (int)(sw * 0.19f), (int)(sh * 0.40f)),
+                new AtlasSprite((int)(sw * 0.35f), (int)(sh * 0.60f), (int)(sw * 0.14f), (int)(sh * 0.38f)),
+                new AtlasSprite((int)(sw * 0.50f), (int)(sh * 0.61f), (int)(sw * 0.16f), (int)(sh * 0.37f)),
+                new AtlasSprite((int)(sw * 0.68f), (int)(sh * 0.56f), (int)(sw * 0.15f), (int)(sh * 0.42f)),
+                new AtlasSprite((int)(sw * 0.01f), (int)(sh * 0.01f), (int)(sw * 0.18f), (int)(sh * 0.38f)),
+                new AtlasSprite((int)(sw * 0.20f), (int)(sh * 0.01f), (int)(sw * 0.17f), (int)(sh * 0.43f)),
+                new AtlasSprite((int)(sw * 0.41f), (int)(sh * 0.01f), (int)(sw * 0.17f), (int)(sh * 0.42f))
+            };
+
+            var rng = new System.Random(2002);
+            for (int i = 0; i < 64; i++)
+            {
+                float r = Mathf.Sqrt((float)rng.NextDouble()) * 0.38f;
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float cx = 0.5f + Mathf.Cos(a) * r;
+                float cy = 0.5f + Mathf.Sin(a) * r;
+                float scale = Mathf.Lerp(0.24f, 0.36f, (float)rng.NextDouble());
+                float rot = Mathf.Atan2(cy - 0.5f, cx - 0.5f) * Mathf.Rad2Deg - 90f + ((float)rng.NextDouble() - 0.5f) * 55f;
+                float shade = Mathf.Lerp(0.68f, 1.12f, Mathf.Clamp01(0.35f + r * 0.9f + (cy - 0.5f) * 0.5f));
+                BlitSprite(dstD, dstN, outSize, sd, sa, sn, sw, sh, leaves[i % leaves.Length], cx, cy, scale, rot, alphaBoost: 1.0f, tintMult: shade);
+            }
+
+            DilateAlphaColors(dstD, outSize, passes: 8);
+            SaveTex(diffOut, dstD, outSize, isSrgb: true);
+            SaveTex(normOut, dstN, outSize, isSrgb: false);
+
+            Object.DestroyImmediate(srcD);
+            Object.DestroyImmediate(srcA);
+            Object.DestroyImmediate(srcN);
+
+            ConfigureTexture(diffOut, false, true, TextureWrapMode.Clamp, true);
+            ConfigureTexture(normOut, true, false, TextureWrapMode.Clamp, false);
+            outDiff = AssetDatabase.LoadAssetAtPath<Texture2D>(diffOut);
+            outNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(normOut);
+        }
+
+        /// <summary>
+        /// Builds a dense forest-shrub cluster card from Poly Haven shrub_02 real serrated leaves.
+        /// </summary>
+        private static void BakeShrubCard(out Texture2D outDiff)
+        {
+            string diffOut = $"{TexturesRoot}/Veg_Shrub_RGBA.png";
+
+            Texture2D srcD = LoadDiskPng($"{FoliageSrcRoot}/shrub_02_diff_1k.jpg", srgb: true);
+            Texture2D srcA = LoadDiskPng($"{FoliageSrcRoot}/shrub_02_alpha_1k.png", srgb: false);
+
+            int sw = srcD.width;
+            int sh = srcD.height;
+            Color32[] sd = srcD.GetPixels32();
+            Color32[] sa = srcA.GetPixels32();
+
+            int outSize = 512;
+            var dstD = new Color32[outSize * outSize];
+
+            // Main serrated leaves verified in shrub_02_diff_1k.jpg (bottom-up pixel space)
+            var leaves = new[]
+            {
+                new AtlasSprite((int)(sw * 0.16f), (int)(sh * 0.12f), (int)(sw * 0.16f), (int)(sh * 0.59f)),
+                new AtlasSprite((int)(sw * 0.50f), (int)(sh * 0.13f), (int)(sw * 0.14f), (int)(sh * 0.57f)),
+                new AtlasSprite((int)(sw * 0.66f), (int)(sh * 0.15f), (int)(sw * 0.15f), (int)(sh * 0.46f)),
+                new AtlasSprite((int)(sw * 0.81f), (int)(sh * 0.15f), (int)(sw * 0.15f), (int)(sh * 0.47f))
+            };
+
+            var rng = new System.Random(3003);
+            for (int i = 0; i < 68; i++)
+            {
+                float r = Mathf.Sqrt((float)rng.NextDouble()) * 0.38f;
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float cx = 0.5f + Mathf.Cos(a) * r;
+                float cy = 0.48f + Mathf.Sin(a) * r * 0.86f;
+                float scale = Mathf.Lerp(0.28f, 0.42f, (float)rng.NextDouble());
+                float rot = Mathf.Atan2(cy - 0.12f, cx - 0.5f) * Mathf.Rad2Deg - 90f + ((float)rng.NextDouble() - 0.5f) * 65f;
+                float shade = Mathf.Lerp(0.66f, 1.12f, cy);
+                BlitSprite(dstD, null, outSize, sd, sa, null, sw, sh, leaves[i % leaves.Length], cx, cy, scale, rot, alphaBoost: 1.0f, tintMult: shade);
+            }
+
+            DilateAlphaColors(dstD, outSize, passes: 8);
+            SaveTex(diffOut, dstD, outSize, isSrgb: true);
+
+            Object.DestroyImmediate(srcD);
+            Object.DestroyImmediate(srcA);
+
+            ConfigureTexture(diffOut, false, true, TextureWrapMode.Clamp, true);
+            outDiff = AssetDatabase.LoadAssetAtPath<Texture2D>(diffOut);
+        }
+
+        private static void BlitSprite(
+            Color32[] dstD,
+            Color32[] dstN,
+            int dstSize,
+            Color32[] srcD,
+            Color32[] srcA,
+            Color32[] srcN,
+            int srcW,
+            int srcH,
+            AtlasSprite sprite,
+            float centerX,
+            float centerY,
+            float heightFrac,
+            float rotationDeg,
+            float alphaBoost = 1.0f,
+            float tintMult = 1.0f)
+        {
+            float aspect = sprite.W / (float)Mathf.Max(1, sprite.H);
+            float outH = heightFrac * dstSize;
+            float outW = outH * aspect;
+
+            float cx = centerX * dstSize;
+            float cy = centerY * dstSize;
+            float rad = -rotationDeg * Mathf.Deg2Rad;
+            float cosR = Mathf.Cos(rad);
+            float sinR = Mathf.Sin(rad);
+
+            int boundR = Mathf.CeilToInt(Mathf.Sqrt(outW * outW + outH * outH) * 0.5f) + 2;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - boundR));
+            int x1 = Mathf.Min(dstSize - 1, Mathf.CeilToInt(cx + boundR));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - boundR));
+            int y1 = Mathf.Min(dstSize - 1, Mathf.CeilToInt(cy + boundR));
+
+            for (int y = y0; y <= y1; y++)
+            {
+                float dy = y - cy;
+                for (int x = x0; x <= x1; x++)
+                {
+                    float dx = x - cx;
+                    float lx = dx * cosR - dy * sinR;
+                    float ly = dx * sinR + dy * cosR;
+
+                    float u = lx / outW + 0.5f;
+                    float v = ly / outH + 0.5f;
+                    if (u < 0f || u > 1f || v < 0f || v > 1f) continue;
+
+                    int sx = Mathf.Clamp(sprite.X + Mathf.RoundToInt(u * (sprite.W - 1)), 0, srcW - 1);
+                    int sy = Mathf.Clamp(sprite.Y + Mathf.RoundToInt(v * (sprite.H - 1)), 0, srcH - 1);
+                    int si = sy * srcW + sx;
+
+                    float alpha = Mathf.Clamp01((srcA[si].r / 255f) * alphaBoost);
+                    if (alpha < 0.08f) continue;
+
+                    int di = y * dstSize + x;
+                    Color32 sc = srcD[si];
+                    float sr = Mathf.Clamp01((sc.r / 255f) * tintMult);
+                    float sg = Mathf.Clamp01((sc.g / 255f) * tintMult);
+                    float sb = Mathf.Clamp01((sc.b / 255f) * tintMult);
+
+                    float prevA = dstD[di].a / 255f;
+                    if (alpha >= 0.48f || prevA < 0.08f)
+                    {
+                        byte outA = (byte)Mathf.RoundToInt(Mathf.Max(prevA, alpha) * 255f);
+                        dstD[di] = new Color32(
+                            (byte)Mathf.RoundToInt(sr * 255f),
+                            (byte)Mathf.RoundToInt(sg * 255f),
+                            (byte)Mathf.RoundToInt(sb * 255f),
+                            outA
+                        );
+                        if (dstN != null && srcN != null)
+                        {
+                            dstN[di] = srcN[si];
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void DilateAlphaColors(Color32[] pixels, int size, int passes)
+        {
+            var temp = new Color32[pixels.Length];
+            for (int p = 0; p < passes; p++)
+            {
+                System.Array.Copy(pixels, temp, pixels.Length);
+                for (int y = 0; y < size; y++)
+                {
+                    for (int x = 0; x < size; x++)
+                    {
+                        int idx = y * size + x;
+                        if (pixels[idx].a > 20) continue;
+
+                        int sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+                        for (int oy = -1; oy <= 1; oy++)
+                        {
+                            int ny = y + oy;
+                            if (ny < 0 || ny >= size) continue;
+                            for (int ox = -1; ox <= 1; ox++)
+                            {
+                                int nx = x + ox;
+                                if (nx < 0 || nx >= size) continue;
+                                Color32 n = pixels[ny * size + nx];
+                                if (n.a > 20)
+                                {
+                                    sumR += n.r; sumG += n.g; sumB += n.b; cnt++;
+                                }
+                            }
+                        }
+
+                        if (cnt > 0)
+                        {
+                            temp[idx] = new Color32((byte)(sumR / cnt), (byte)(sumG / cnt), (byte)(sumB / cnt), 0);
+                        }
+                    }
+                }
+                System.Array.Copy(temp, pixels, pixels.Length);
+            }
+        }
+
+        private static void InitFlatNormal(Color32[] dstN)
+        {
+            var flat = new Color32(128, 128, 255, 255);
+            for (int i = 0; i < dstN.Length; i++) dstN[i] = flat;
         }
 
         private static void BuildLodPrefab(string prefabPath, LabVegetationData.SpeciesDef def)
@@ -226,23 +555,13 @@ namespace AirportDominion.Lab.Editor
         }
 
         private static Renderer[] CreateLodChild(
-            Transform parent,
-            string lodName,
-            Mesh trunkMesh,
-            Material trunkMat,
-            Mesh foliageMesh,
-            Material foliageMat,
-            bool castShadows)
+            Transform parent, string lodName, Mesh trunkMesh, Material trunkMat, Mesh foliageMesh, Material foliageMat, bool castShadows)
         {
             var renderers = new List<Renderer>(2);
             if (trunkMesh != null && trunkMat != null)
-            {
                 renderers.Add(AddPart(parent, lodName + "_Trunk", trunkMesh, trunkMat, castShadows));
-            }
             if (foliageMesh != null && foliageMat != null)
-            {
                 renderers.Add(AddPart(parent, lodName + "_Foliage", foliageMesh, foliageMat, castShadows));
-            }
             return renderers.ToArray();
         }
 
@@ -250,8 +569,7 @@ namespace AirportDominion.Lab.Editor
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            var mf = go.AddComponent<MeshFilter>();
-            mf.sharedMesh = mesh;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
@@ -259,13 +577,7 @@ namespace AirportDominion.Lab.Editor
             return mr;
         }
 
-        private static Mesh BuildTrunkMesh(
-            float baseRadius,
-            float topRadius,
-            float height,
-            int sides,
-            bool includeForks,
-            int seed)
+        private static Mesh BuildTrunkMesh(float baseRadius, float topRadius, float height, int sides, bool includeForks, int seed)
         {
             var rng = new System.Random(seed);
             var verts = new List<Vector3>();
@@ -277,15 +589,14 @@ namespace AirportDominion.Lab.Editor
 
             if (includeForks)
             {
-                int forkCount = 3;
-                float startY = height * 0.56f;
-                for (int i = 0; i < forkCount; i++)
+                float startY = height * 0.50f;
+                for (int i = 0; i < 4; i++)
                 {
-                    float ang = (i / (float)forkCount) * Mathf.PI * 2f + (float)rng.NextDouble() * 0.5f;
-                    float len = height * (0.34f + (float)rng.NextDouble() * 0.14f);
-                    Vector3 a = new Vector3(0f, startY + (float)rng.NextDouble() * 0.6f, 0f);
-                    Vector3 b = a + new Vector3(Mathf.Cos(ang) * len * 0.68f, len * 0.85f, Mathf.Sin(ang) * len * 0.68f);
-                    AddTaperedCylinder(verts, norms, uvs, tris, a, b, topRadius * 0.85f, topRadius * 0.38f, 4);
+                    float ang = (i / 4f) * Mathf.PI * 2f + (float)rng.NextDouble() * 0.45f;
+                    float len = height * (0.38f + (float)rng.NextDouble() * 0.16f);
+                    Vector3 a = new Vector3(0f, startY + (float)rng.NextDouble() * 0.7f, 0f);
+                    Vector3 b = a + new Vector3(Mathf.Cos(ang) * len * 0.78f, len * 0.78f, Mathf.Sin(ang) * len * 0.78f);
+                    AddTaperedCylinder(verts, norms, uvs, tris, a, b, topRadius * 0.9f, topRadius * 0.35f, 4);
                 }
             }
 
@@ -299,15 +610,8 @@ namespace AirportDominion.Lab.Editor
         }
 
         private static void AddTaperedCylinder(
-            List<Vector3> verts,
-            List<Vector3> norms,
-            List<Vector2> uvs,
-            List<int> tris,
-            Vector3 bottom,
-            Vector3 top,
-            float rBottom,
-            float rTop,
-            int sides)
+            List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
+            Vector3 bottom, Vector3 top, float rBottom, float rTop, int sides)
         {
             Vector3 axis = (top - bottom).normalized;
             Vector3 refVec = Mathf.Abs(Vector3.Dot(axis, Vector3.right)) < 0.9f ? Vector3.right : Vector3.forward;
@@ -321,39 +625,19 @@ namespace AirportDominion.Lab.Editor
                 float a = u * Mathf.PI * 2f;
                 Vector3 dir = tangent * Mathf.Cos(a) + bitangent * Mathf.Sin(a);
 
-                verts.Add(bottom + dir * rBottom);
-                norms.Add(dir);
-                uvs.Add(new Vector2(u, 0f));
-
-                verts.Add(top + dir * rTop);
-                norms.Add(dir);
-                uvs.Add(new Vector2(u, 2.2f));
+                verts.Add(bottom + dir * rBottom); norms.Add(dir); uvs.Add(new Vector2(u, 0f));
+                verts.Add(top + dir * rTop); norms.Add(dir); uvs.Add(new Vector2(u, 2.5f));
             }
 
             for (int i = 0; i < sides; i++)
             {
                 int i0 = baseIdx + i * 2;
-                int i1 = i0 + 1;
-                int i2 = i0 + 2;
-                int i3 = i0 + 3;
-
-                tris.Add(i0);
-                tris.Add(i1);
-                tris.Add(i2);
-
-                tris.Add(i2);
-                tris.Add(i1);
-                tris.Add(i3);
+                tris.Add(i0); tris.Add(i0 + 1); tris.Add(i0 + 2);
+                tris.Add(i0 + 2); tris.Add(i0 + 1); tris.Add(i0 + 3);
             }
         }
 
-        private static Mesh BuildBroadleafCrown(
-            int cardCount,
-            float baseHeight,
-            float crownRadius,
-            float crownHeight,
-            bool includeCore,
-            int seed)
+        private static Mesh BuildBroadleafCrown(int cardCount, float baseHeight, float crownRadius, float crownHeight, bool includeCore, int seed)
         {
             var rng = new System.Random(seed);
             var verts = new List<Vector3>();
@@ -365,27 +649,23 @@ namespace AirportDominion.Lab.Editor
 
             if (includeCore)
             {
-                // Internal shaded foliage volume so aerial views never expose hollow gaps
-                for (int c = 0; c < 3; c++)
+                for (int c = 0; c < 4; c++)
                 {
-                    float yaw = c * 60f;
-                    Quaternion q = Quaternion.Euler(14f * (c - 1), yaw, 0f);
-                    float w = crownRadius * 1.48f;
-                    float h = crownHeight * 0.90f;
-                    AddFoliageCard(verts, norms, uvs, tris, crownCenter, q, w, h, bendAmount: 0.35f, crownCenter);
+                    Quaternion q = Quaternion.Euler(18f * (c % 2 == 0 ? 1 : -1), c * 45f, 0f);
+                    AddFoliageCard(verts, norms, uvs, tris, crownCenter, q, crownRadius * 1.48f, crownHeight * 0.90f, 0.38f, crownCenter);
                 }
             }
 
             for (int i = 0; i < cardCount; i++)
             {
                 float t = i / (float)cardCount;
-                float golden = i * 2.399963f; // Golden angle distribution for natural canopy
-                float elev = Mathf.Lerp(-0.35f, 0.85f, t);
-                float ringR = Mathf.Sqrt(Mathf.Clamp01(1f - elev * elev * 0.72f)) * crownRadius * (0.48f + (float)rng.NextDouble() * 0.32f);
+                float golden = i * 2.399963f;
+                float elev = Mathf.Lerp(-0.38f, 0.88f, t);
+                float ringR = Mathf.Sqrt(Mathf.Clamp01(1f - elev * elev * 0.68f)) * crownRadius * (0.42f + (float)rng.NextDouble() * 0.34f);
 
                 Vector3 pos = crownCenter + new Vector3(
                     Mathf.Cos(golden) * ringR,
-                    elev * crownHeight * 0.42f,
+                    elev * crownHeight * 0.44f,
                     Mathf.Sin(golden) * ringR
                 );
 
@@ -394,14 +674,14 @@ namespace AirportDominion.Lab.Editor
 
                 Quaternion rot = Quaternion.LookRotation(outward, Vector3.up) *
                                  Quaternion.Euler(
-                                     -18f + (float)rng.NextDouble() * 36f,
                                      -22f + (float)rng.NextDouble() * 44f,
+                                     -24f + (float)rng.NextDouble() * 48f,
                                      (float)rng.NextDouble() * 360f
                                  );
 
-                float cardW = crownRadius * (0.98f + (float)rng.NextDouble() * 0.36f);
-                float cardH = crownHeight * (0.50f + (float)rng.NextDouble() * 0.22f);
-                AddFoliageCard(verts, norms, uvs, tris, pos, rot, cardW, cardH, bendAmount: 0.26f, crownCenter);
+                float cardW = crownRadius * (0.95f + (float)rng.NextDouble() * 0.38f);
+                float cardH = crownHeight * (0.52f + (float)rng.NextDouble() * 0.24f);
+                AddFoliageCard(verts, norms, uvs, tris, pos, rot, cardW, cardH, 0.30f, crownCenter);
             }
 
             var mesh = new Mesh();
@@ -413,13 +693,7 @@ namespace AirportDominion.Lab.Editor
             return mesh;
         }
 
-        private static Mesh BuildConiferCrown(
-            int tiers,
-            float baseHeight,
-            float totalHeight,
-            float baseRadius,
-            int cardsPerTier,
-            int seed)
+        private static Mesh BuildConiferCrown(int tiers, float baseHeight, float totalHeight, float baseRadius, int cardsPerTier, int seed)
         {
             var rng = new System.Random(seed);
             var verts = new List<Vector3>();
@@ -427,35 +701,34 @@ namespace AirportDominion.Lab.Editor
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            Vector3 center = new Vector3(0f, baseHeight + totalHeight * 0.42f, 0f);
+            Vector3 center = new Vector3(0f, baseHeight + totalHeight * 0.36f, 0f);
 
             for (int t = 0; t < tiers; t++)
             {
                 float frac = tiers == 1 ? 0.5f : t / (float)(tiers - 1);
                 float tierY = baseHeight + frac * (totalHeight - baseHeight) * 0.88f;
-                float tierR = Mathf.Lerp(baseRadius, baseRadius * 0.28f, frac);
-                float droop = Mathf.Lerp(32f, 18f, frac);
+                float tierR = Mathf.Lerp(baseRadius, baseRadius * 0.24f, Mathf.Pow(frac, 0.92f));
+                float droop = Mathf.Lerp(26f, 12f, frac);
 
                 for (int c = 0; c < cardsPerTier; c++)
                 {
-                    float ang = (c / (float)cardsPerTier) * Mathf.PI * 2f + frac * 1.4f + (float)rng.NextDouble() * 0.35f;
+                    float ang = (c / (float)cardsPerTier) * Mathf.PI * 2f + frac * 1.15f + (float)rng.NextDouble() * 0.28f;
                     Vector3 radial = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-                    Vector3 pos = new Vector3(radial.x * tierR * 0.42f, tierY, radial.z * tierR * 0.42f);
+                    Vector3 pos = new Vector3(radial.x * tierR * 0.44f, tierY, radial.z * tierR * 0.44f);
 
                     Quaternion rot = Quaternion.LookRotation(radial, Vector3.up) *
-                                     Quaternion.Euler(droop + 60f, 0f, (float)(rng.NextDouble() * 20.0 - 10.0));
+                                     Quaternion.Euler(droop + 62f, 0f, (float)(rng.NextDouble() * 16.0 - 8.0));
 
                     float w = tierR * 1.65f;
-                    float h = tierR * 1.75f;
-                    AddFoliageCard(verts, norms, uvs, tris, pos, rot, w, h, bendAmount: 0.24f, center);
+                    float h = tierR * 1.65f;
+                    AddFoliageCard(verts, norms, uvs, tris, pos, rot, w, h, 0.28f, center);
                 }
             }
 
-            // Crown leader cards at apex
-            Vector3 apex = new Vector3(0f, totalHeight - 0.8f, 0f);
-            for (int i = 0; i < 2; i++)
+            Vector3 apex = new Vector3(0f, totalHeight - 0.9f, 0f);
+            for (int i = 0; i < 3; i++)
             {
-                AddFoliageCard(verts, norms, uvs, tris, apex, Quaternion.Euler(0f, i * 90f, 0f), baseRadius * 0.72f, 2.8f, 0.08f, center);
+                AddFoliageCard(verts, norms, uvs, tris, apex, Quaternion.Euler(0f, i * 60f, 0f), baseRadius * 0.65f, 3.2f, 0.1f, center);
             }
 
             var mesh = new Mesh();
@@ -467,7 +740,7 @@ namespace AirportDominion.Lab.Editor
             return mesh;
         }
 
-        private static Mesh BuildSimpleBillboardCluster(float baseHeight, float radius, float height, int cardCount, int seed)
+        private static Mesh BuildSimpleCrossCluster(float baseHeight, float radius, float height, int seed)
         {
             var rng = new System.Random(seed);
             var verts = new List<Vector3>();
@@ -475,40 +748,13 @@ namespace AirportDominion.Lab.Editor
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            Vector3 center = new Vector3(0f, baseHeight + height * 0.48f, 0f);
-            for (int i = 0; i < cardCount; i++)
-            {
-                float yaw = (i / (float)cardCount) * 180f + (float)rng.NextDouble() * 14f;
-                Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
-                AddFoliageCard(verts, norms, uvs, tris, center, rot, radius * 2.0f, height * 1.04f, bendAmount: 0.14f, center);
-            }
-
-            // Top cap card for orthographic overhead silhouette solidity
-            AddFoliageCard(verts, norms, uvs, tris, center + new Vector3(0f, height * 0.18f, 0f), Quaternion.Euler(90f, 22f, 0f), radius * 1.78f, radius * 1.78f, 0.15f, center);
-
-            var mesh = new Mesh();
-            mesh.SetVertices(verts);
-            mesh.SetNormals(norms);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        private static Mesh BuildGrassTuftMesh()
-        {
-            var verts = new List<Vector3>();
-            var norms = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-
-            Vector3 center = new Vector3(0f, 0.35f, 0f);
+            Vector3 center = new Vector3(0f, baseHeight + height * 0.50f, 0f);
             for (int i = 0; i < 3; i++)
             {
-                float yaw = i * 60f;
-                Quaternion rot = Quaternion.Euler(-14f, yaw, 0f);
-                AddFoliageCard(verts, norms, uvs, tris, new Vector3(0f, 0.34f, 0f), rot, 0.95f, 0.72f, bendAmount: 0.08f, center);
+                float yaw = i * 60f + (float)rng.NextDouble() * 10f;
+                AddFoliageCard(verts, norms, uvs, tris, center, Quaternion.Euler(0f, yaw, 0f), radius * 2.0f, height * 1.04f, 0.16f, center);
             }
+            AddFoliageCard(verts, norms, uvs, tris, center + new Vector3(0f, height * 0.18f, 0f), Quaternion.Euler(90f, 22f, 0f), radius * 1.75f, radius * 1.75f, 0.14f, center);
 
             var mesh = new Mesh();
             mesh.SetVertices(verts);
@@ -520,21 +766,12 @@ namespace AirportDominion.Lab.Editor
         }
 
         private static void AddFoliageCard(
-            List<Vector3> verts,
-            List<Vector3> norms,
-            List<Vector2> uvs,
-            List<int> tris,
-            Vector3 center,
-            Quaternion rotation,
-            float width,
-            float height,
-            float bendAmount,
-            Vector3 sphericalNormalOrigin)
+            List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> tris,
+            Vector3 center, Quaternion rotation, float width, float height, float bendAmount, Vector3 sphericalOrigin)
         {
             float hw = width * 0.5f;
             float hh = height * 0.5f;
 
-            // 6-vertex slightly curved card for soft volumetric light wrapping
             Vector3[] localPos =
             {
                 new Vector3(-hw, -hh, bendAmount),
@@ -547,23 +784,17 @@ namespace AirportDominion.Lab.Editor
 
             Vector2[] cardUv =
             {
-                new Vector2(0f, 0f),
-                new Vector2(0.5f, 0f),
-                new Vector2(1f, 0f),
-                new Vector2(0f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(1f, 1f)
+                new Vector2(0f, 0f), new Vector2(0.5f, 0f), new Vector2(1f, 0f),
+                new Vector2(0f, 1f), new Vector2(0.5f, 1f), new Vector2(1f, 1f)
             };
 
             int baseIdx = verts.Count;
             for (int i = 0; i < 6; i++)
             {
-                Vector3 worldP = center + rotation * localPos[i];
-                verts.Add(worldP);
-
-                // Spherical bent normal gives lush Cities: Skylines II style soft sunlit canopy shading
-                Vector3 n = (worldP - sphericalNormalOrigin);
-                n.y += 0.45f;
+                Vector3 wp = center + rotation * localPos[i];
+                verts.Add(wp);
+                Vector3 n = wp - sphericalOrigin;
+                n.y += 0.55f;
                 norms.Add(n.sqrMagnitude > 0.0001f ? n.normalized : Vector3.up);
                 uvs.Add(cardUv[i]);
             }
@@ -574,220 +805,32 @@ namespace AirportDominion.Lab.Editor
             tris.Add(baseIdx + 2); tris.Add(baseIdx + 4); tris.Add(baseIdx + 5);
         }
 
-        private static Texture2D EnsureBarkTexture()
+        private static Texture2D LoadDiskPng(string diskPath, bool srgb)
         {
-            string path = TexturesRoot + "/Tex_TreeBark.png";
-            if (!File.Exists(path))
-            {
-                const int size = 256;
-                var tex = new Texture2D(size, size, TextureFormat.RGBA32, false, false);
-                var pixels = new Color32[size * size];
-
-                for (int y = 0; y < size; y++)
-                {
-                    float v = y / (float)size;
-                    for (int x = 0; x < size; x++)
-                    {
-                        float u = x / (float)size;
-                        float ridges = Mathf.PerlinNoise(u * 16f + 1.2f, v * 3.5f + 4.4f);
-                        float fine = Mathf.PerlinNoise(u * 42f + 9.1f, v * 12f + 2.7f);
-                        float val = ridges * 0.7f + fine * 0.3f;
-                        Color c = Color.Lerp(new Color(0.18f, 0.14f, 0.11f), new Color(0.36f, 0.29f, 0.23f), val);
-                        pixels[y * size + x] = c;
-                    }
-                }
-
-                tex.SetPixels32(pixels);
-                tex.Apply(false, false);
-                File.WriteAllBytes(path, tex.EncodeToPNG());
-                Object.DestroyImmediate(tex);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-            }
-
-            ConfigureVegImporter(path, TextureWrapMode.Repeat, alphaIsTransparency: false);
-            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, !srgb);
+            tex.LoadImage(File.ReadAllBytes(diskPath));
+            return tex;
         }
 
-        private static Texture2D EnsureBroadleafTexture()
+        private static void SaveTex(string assetPath, Color32[] pixels, int size, bool isSrgb)
         {
-            string path = TexturesRoot + "/Tex_FoliageBroadleaf.png";
-            if (!File.Exists(path))
-            {
-                GenerateLeafClusterTexture(
-                    path,
-                    size: 512,
-                    clusterCount: 150,
-                    darkColor: new Color(0.11f, 0.20f, 0.08f, 1f),
-                    midColor: new Color(0.22f, 0.36f, 0.14f, 1f),
-                    tipColor: new Color(0.36f, 0.49f, 0.20f, 1f),
-                    seed: 512
-                );
-            }
-
-            ConfigureVegImporter(path, TextureWrapMode.Clamp, alphaIsTransparency: true);
-            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        }
-
-        private static Texture2D EnsureConiferTexture()
-        {
-            string path = TexturesRoot + "/Tex_FoliageConifer.png";
-            if (!File.Exists(path))
-            {
-                GenerateLeafClusterTexture(
-                    path,
-                    size: 512,
-                    clusterCount: 190,
-                    darkColor: new Color(0.07f, 0.14f, 0.09f, 1f),
-                    midColor: new Color(0.14f, 0.26f, 0.16f, 1f),
-                    tipColor: new Color(0.23f, 0.36f, 0.22f, 1f),
-                    seed: 777
-                );
-            }
-
-            ConfigureVegImporter(path, TextureWrapMode.Clamp, alphaIsTransparency: true);
-            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        }
-
-        private static Texture2D EnsureShrubTexture()
-        {
-            string path = TexturesRoot + "/Tex_FoliageShrub.png";
-            if (!File.Exists(path))
-            {
-                GenerateLeafClusterTexture(
-                    path,
-                    size: 256,
-                    clusterCount: 110,
-                    darkColor: new Color(0.14f, 0.21f, 0.09f, 1f),
-                    midColor: new Color(0.26f, 0.36f, 0.15f, 1f),
-                    tipColor: new Color(0.39f, 0.47f, 0.21f, 1f),
-                    seed: 913
-                );
-            }
-
-            ConfigureVegImporter(path, TextureWrapMode.Clamp, alphaIsTransparency: true);
-            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        }
-
-        private static Texture2D EnsureGrassTuftTexture()
-        {
-            string path = TexturesRoot + "/Tex_GrassTuft.png";
-            if (!File.Exists(path))
-            {
-                const int size = 256;
-                var pixels = new Color32[size * size];
-                var rng = new System.Random(1201);
-
-                // Draw tapered natural grass blades rising from bottom edge
-                Color baseCol = new Color(0.22f, 0.30f, 0.14f, 1f);
-                Color tipCol = new Color(0.46f, 0.54f, 0.25f, 1f);
-
-                for (int b = 0; b < 34; b++)
-                {
-                    float startX = 0.12f + (float)rng.NextDouble() * 0.76f;
-                    float bladeH = 0.42f + (float)rng.NextDouble() * 0.52f;
-                    float lean = ((float)rng.NextDouble() - 0.5f) * 0.30f;
-                    float baseW = 0.018f + (float)rng.NextDouble() * 0.018f;
-                    float tintVar = (float)rng.NextDouble() * 0.22f - 0.11f;
-
-                    int minY = 0;
-                    int maxY = Mathf.Clamp((int)(bladeH * size), 1, size - 1);
-                    for (int y = minY; y <= maxY; y++)
-                    {
-                        float t = y / (float)maxY;
-                        float cx = startX + lean * t * t;
-                        float halfW = baseW * (1f - t * 0.88f);
-                        int x0 = Mathf.Clamp((int)((cx - halfW) * size), 0, size - 1);
-                        int x1 = Mathf.Clamp((int)((cx + halfW) * size), 0, size - 1);
-
-                        Color col = Color.Lerp(baseCol, tipCol, t);
-                        col.r = Mathf.Clamp01(col.r + tintVar * 0.5f);
-                        col.g = Mathf.Clamp01(col.g + tintVar);
-                        col.b = Mathf.Clamp01(col.b + tintVar * 0.4f);
-
-                        for (int x = x0; x <= x1; x++)
-                        {
-                            pixels[y * size + x] = col;
-                        }
-                    }
-                }
-
-                var tex = new Texture2D(size, size, TextureFormat.RGBA32, false, false);
-                tex.SetPixels32(pixels);
-                tex.Apply(false, false);
-                File.WriteAllBytes(path, tex.EncodeToPNG());
-                Object.DestroyImmediate(tex);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-            }
-
-            ConfigureVegImporter(path, TextureWrapMode.Clamp, alphaIsTransparency: true);
-            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        }
-
-        private static void GenerateLeafClusterTexture(
-            string path,
-            int size,
-            int clusterCount,
-            Color darkColor,
-            Color midColor,
-            Color tipColor,
-            int seed)
-        {
-            var pixels = new Color32[size * size];
-            var rng = new System.Random(seed);
-
-            // Soft organic radial mask filled with layered sunlit/shaded leaf blobs
-            for (int i = 0; i < clusterCount; i++)
-            {
-                float r = Mathf.Sqrt((float)rng.NextDouble()) * 0.39f;
-                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
-                float cx = 0.5f + Mathf.Cos(a) * r;
-                float cy = 0.5f + Mathf.Sin(a) * r;
-                float rad = 0.055f + (float)rng.NextDouble() * 0.078f;
-
-                // Inner lower leaves darker, outer upper leaves warmer/brighter
-                float lightBias = Mathf.Clamp01(0.45f + (cy - 0.5f) * 1.1f + (r / 0.4f) * 0.28f + ((float)rng.NextDouble() - 0.5f) * 0.30f);
-                Color col = lightBias < 0.5f
-                    ? Color.Lerp(darkColor, midColor, lightBias * 2f)
-                    : Color.Lerp(midColor, tipColor, (lightBias - 0.5f) * 2f);
-
-                int x0 = Mathf.Clamp((int)((cx - rad) * size), 0, size - 1);
-                int x1 = Mathf.Clamp((int)((cx + rad) * size), 0, size - 1);
-                int y0 = Mathf.Clamp((int)((cy - rad) * size), 0, size - 1);
-                int y1 = Mathf.Clamp((int)((cy + rad) * size), 0, size - 1);
-
-                for (int y = y0; y <= y1; y++)
-                {
-                    float dy = (y / (float)size) - cy;
-                    for (int x = x0; x <= x1; x++)
-                    {
-                        float dx = (x / (float)size) - cx;
-                        float dist = Mathf.Sqrt(dx * dx + dy * dy) / rad;
-                        float edgeNoise = Mathf.PerlinNoise(x * 0.14f + seed * 0.1f, y * 0.14f + i * 0.7f) * 0.32f;
-                        if (dist + edgeNoise <= 1.0f)
-                        {
-                            float shade = Mathf.Lerp(1.05f, 0.78f, dist);
-                            Color px = new Color(col.r * shade, col.g * shade, col.b * shade, 1f);
-                            pixels[y * size + x] = px;
-                        }
-                    }
-                }
-            }
-
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false, false);
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false, !isSrgb);
             tex.SetPixels32(pixels);
             tex.Apply(false, false);
-            File.WriteAllBytes(path, tex.EncodeToPNG());
+            File.WriteAllBytes(assetPath, tex.EncodeToPNG());
             Object.DestroyImmediate(tex);
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
         }
 
-        private static void ConfigureVegImporter(string path, TextureWrapMode wrap, bool alphaIsTransparency)
+        private static void ConfigureTexture(string path, bool isNormalMap, bool isSrgb, TextureWrapMode wrap, bool alphaIsTransparency)
         {
             var importer = AssetImporter.GetAtPath(path) as TextureImporter;
             if (importer == null) return;
 
             bool dirty = false;
-            if (importer.sRGBTexture != true) { importer.sRGBTexture = true; dirty = true; }
+            TextureImporterType desiredType = isNormalMap ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (importer.textureType != desiredType) { importer.textureType = desiredType; dirty = true; }
+            if (importer.sRGBTexture != isSrgb) { importer.sRGBTexture = isSrgb; dirty = true; }
             if (importer.wrapMode != wrap) { importer.wrapMode = wrap; dirty = true; }
             if (importer.alphaIsTransparency != alphaIsTransparency) { importer.alphaIsTransparency = alphaIsTransparency; dirty = true; }
             if (importer.filterMode != FilterMode.Trilinear) { importer.filterMode = FilterMode.Trilinear; dirty = true; }
@@ -795,47 +838,58 @@ namespace AirportDominion.Lab.Editor
             if (dirty) importer.SaveAndReimport();
         }
 
-        private static Material CreateOrUpdateBarkMaterial(string path, Texture2D barkTex)
+        private static Material CreateOrUpdateBarkMaterial(string path, Texture2D barkDiff, Texture2D barkNorm)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(shader);
-                AssetDatabase.CreateAsset(mat, path);
-            }
+            if (mat == null) { mat = new Material(shader); AssetDatabase.CreateAsset(mat, path); }
             mat.shader = shader;
-            mat.SetTexture("_BaseMap", barkTex);
-            mat.SetColor("_BaseColor", Color.white);
+            mat.SetTexture("_BaseMap", barkDiff);
+            mat.SetColor("_BaseColor", new Color(0.95f, 0.92f, 0.88f, 1f));
             mat.SetFloat("_Metallic", 0f);
             mat.SetFloat("_Smoothness", 0.08f);
             mat.SetFloat("_EnvironmentReflections", 0.1f);
+            if (barkNorm != null)
+            {
+                mat.SetTexture("_BumpMap", barkNorm);
+                mat.SetFloat("_BumpScale", 0.9f);
+                mat.EnableKeyword("_NORMALMAP");
+            }
             mat.enableInstancing = true;
             EditorUtility.SetDirty(mat);
             return mat;
         }
 
-        private static Material CreateOrUpdateFoliageMaterial(string path, Texture2D tex, Color tint, float cutoff)
+        private static Material CreateOrUpdateFoliageMaterial(string path, Texture2D diff, Texture2D norm, Color tint, float cutoff, float smoothness)
         {
             Shader shader = Shader.Find("Universal Render Pipeline/Lit");
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(shader);
-                AssetDatabase.CreateAsset(mat, path);
-            }
+            if (mat == null) { mat = new Material(shader); AssetDatabase.CreateAsset(mat, path); }
             mat.shader = shader;
-            mat.SetTexture("_BaseMap", tex);
+            mat.SetTexture("_BaseMap", diff);
             mat.SetColor("_BaseColor", tint);
             mat.SetFloat("_Metallic", 0f);
-            mat.SetFloat("_Smoothness", 0.06f);
-            mat.SetFloat("_EnvironmentReflections", 0.12f);
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.SetFloat("_EnvironmentReflections", 0.18f);
             mat.SetFloat("_AlphaClip", 1f);
             mat.SetFloat("_Cutoff", cutoff);
-            mat.SetFloat("_Cull", 0f); // Double-sided foliage cards
+            mat.SetFloat("_Cull", 0f);
             mat.SetOverrideTag("RenderType", "TransparentCutout");
             mat.renderQueue = (int)RenderQueue.AlphaTest;
             mat.EnableKeyword("_ALPHATEST_ON");
+
+            if (norm != null)
+            {
+                mat.SetTexture("_BumpMap", norm);
+                mat.SetFloat("_BumpScale", 0.72f);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            else
+            {
+                mat.SetTexture("_BumpMap", null);
+                mat.DisableKeyword("_NORMALMAP");
+            }
+
             mat.enableInstancing = true;
             EditorUtility.SetDirty(mat);
             return mat;

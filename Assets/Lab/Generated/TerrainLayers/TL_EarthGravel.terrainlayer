@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1953259897 &8574412962073106934
+TerrainLayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: TL_EarthGravel
+  m_DiffuseTexture: {fileID: 2800000, guid: 3cdfc0725d1a0ec46a093ea6c52b5480, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: 767f4b45c90918043908a1b690eee06b, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 5aaefc72b8b4d8541a14993b88b2f0d3, type: 3}
+  m_TileSize: {x: 14, y: 14}
+  m_TileOffset: {x: 0, y: 0}
+  m_Specular: {r: 1, g: 1, b: 1, a: 1}
+  m_Metallic: 0
+  m_Smoothness: 0.8
+  m_NormalScale: 1.05
+  m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
+  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMin: {x: 0, y: 0.35, z: 0, w: 0}
+  m_MaskMapRemapMax: {x: 0, y: 1, z: 0, w: 1}
+  m_SmoothnessSource: 1

@@ -26,21 +26,21 @@ namespace AirportDominion.Lab
             {
                 new LabCameraBookmark(
                     "overview",
-                    "Panorama ortográfico (4 x 4 km)",
-                    new Vector3(0f, y, 40f),
-                    560f
+                    "Panorama do vale com montanhas e floresta fechada",
+                    new Vector3(0f, y, 220f),
+                    610f
                 ),
                 new LabCameraBookmark(
-                    "runway_apron",
-                    "Aproximação pista, taxiway e pátio",
-                    new Vector3(20f, y, 85f),
-                    135f
+                    "runway_forest",
+                    "Pista, taxiway, talude e muralha de floresta",
+                    new Vector3(-20f, y, 115f),
+                    155f
                 ),
                 new LabCameraBookmark(
                     "apron_stands",
-                    "Detalhe do pátio e 3 vagas",
-                    new Vector3(120f, y, 175f),
-                    52f
+                    "Detalhe do pátio, 3 vagas e borda da mata",
+                    new Vector3(115f, y, 195f),
+                    78f
                 )
             };
         }

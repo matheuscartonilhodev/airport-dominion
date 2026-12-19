@@ -3,199 +3,214 @@ using UnityEngine;
 namespace AirportDominion.Lab
 {
     /// <summary>
-    /// Deterministic terrain elevation, forest biome density, infrastructure exclusion, and 4-layer
-    /// splatmap math shared across playable 4 x 4 km Terrain, 20 x 20 km peripheral horizon, and 3D vegetation.
+    /// Deterministic dramatic relief, tight airport grading pad, steep rocky ridges close enough
+    /// to frame the airport valley, organic non-rectangular forest clearing, and 4-layer splatmap math.
     /// </summary>
     public static class LabTerrainMath
     {
-        // Flat airport construction basin (covers runway, taxiway, apron, and expansion buffer)
-        private const float BasinMinX = -750f;
-        private const float BasinMaxX = 750f;
-        private const float BasinMinZ = -170f;
-        private const float BasinMaxZ = 325f;
-        private const float BasinBlendWidth = 360f;
+        public const float CoreMinX = -655f;
+        public const float CoreMaxX = 655f;
+        public const float CoreMinZ = -58f;
+        public const float CoreMaxZ = 250f;
+        private const float GradingBlendMin = 55f;
+        private const float GradingBlendMax = 95f;
 
         public static float SampleWorldHeight(float worldX, float worldZ)
         {
             float baseElevation = LabGridConfig.AirportElevation;
 
-            // Multi-scale organic terrain: broad hills + ridged crests + medium undulations + fine micro-relief
-            float macro = Fbm(worldX * 0.00036f + 11.3f, worldZ * 0.00036f + 27.9f, 4);
-            float ridgeNoise = RidgedFbm(worldX * 0.00055f + 83.4f, worldZ * 0.00055f + 41.6f, 3);
-            float medium = Fbm(worldX * 0.00165f + 53.1f, worldZ * 0.00165f + 19.7f, 3);
-            float fine = Fbm(worldX * 0.0062f + 101.4f, worldZ * 0.0062f + 77.2f, 2);
+            float macro = Fbm(worldX * 0.00042f + 11.3f, worldZ * 0.00042f + 27.9f, 4);
+            float ridge = RidgedFbm(worldX * 0.00060f + 83.4f, worldZ * 0.00060f + 41.6f, 4);
+            float secondaryRidge = RidgedFbm(worldX * 0.00125f + 19.2f, worldZ * 0.00125f + 67.4f, 3);
+            float medium = Fbm(worldX * 0.0022f + 53.1f, worldZ * 0.0022f + 19.7f, 3);
+            float fine = Fbm(worldX * 0.0072f + 101.4f, worldZ * 0.0072f + 77.2f, 2);
 
-            // Regional macro topography: rolling northern/western hills, open southeastern valley with swale
-            float northRidge = SmoothStep(360f, 2350f, worldZ) * (36f + ridgeNoise * 24f);
-            float westRidge = SmoothStep(-460f, -2350f, worldX) * (22f + ridgeNoise * 16f);
-            float eastUplift = SmoothStep(760f, 2500f, worldX) * (18f + ridgeNoise * 14f);
-            float southValley = SmoothStep(-280f, -2050f, worldZ) * -8.5f;
+            // Bold northern mountain wall starting right behind the apron (visible in views 1, 2 & 3!)
+            float northMask = SmoothStep(270f, 1180f, worldZ);
+            float northMountain = northMask * (64f + ridge * 88f + secondaryRidge * 38f);
 
-            // Natural meandering drainage swale across the southern meadow (gives subtle real landscape flow)
-            float swaleCurveZ = SampleSwaleCenterZ(worldX);
-            float distToSwale = Mathf.Abs(worldZ - swaleCurveZ);
-            float swaleCarve = (1f - SmoothStep(40f, 280f, distToSwale)) * -4.2f;
+            // Rolling western & eastern ridges framing the valley (approach corridor stays safely clear)
+            float approachCorridor = 1f - (1f - SmoothStep(95f, 340f, Mathf.Abs(worldZ))) * 0.72f;
+            float westHills = SmoothStep(-440f, -1550f, worldX) * (54f + ridge * 68f) * approachCorridor;
+            float eastHills = SmoothStep(480f, 1550f, worldX) * (48f + ridge * 62f) * approachCorridor;
 
-            float naturalHeight = baseElevation
-                + (macro - 0.48f) * 32f
-                + (medium - 0.5f) * 11.5f
-                + (fine - 0.5f) * 2.8f
-                + northRidge
-                + westRidge
-                + eastUplift
-                + southValley
-                + swaleCarve;
+            // Southern undulating valley floor dropping below airport elevation then rising to ridges
+            float southDip = SmoothStep(-90f, -560f, worldZ) * (1f - SmoothStep(-780f, -1450f, worldZ)) * -28f;
+            float southFarHills = SmoothStep(-850f, -1850f, worldZ) * (42f + ridge * 54f);
 
-            // Peripheral distant hills beyond the 4 x 4 km playable border for atmospheric horizon skyline
+            // Sculptural ravine meandering across the southern meadow
+            float ravineCenterZ = SampleRavineCenterZ(worldX);
+            float distToRavine = Mathf.Abs(worldZ - ravineCenterZ);
+            float ravineCarve = (1f - SmoothStep(32f, 200f, distToRavine)) * -14f;
+
+            float rawHills = (macro - 0.45f) * 32f
+                + (medium - 0.5f) * 16f
+                + (fine - 0.5f) * 3.8f
+                + northMountain
+                + westHills
+                + eastHills
+                + southDip
+                + southFarHills
+                + ravineCarve;
+
+            float strata = Mathf.Sin((baseElevation + rawHills) * 0.16f) * 1.6f * SmoothStep(18f, 65f, rawHills);
+            float naturalHeight = baseElevation + rawHills + strata;
+
+            // Peripheral mountain ring beyond ±2,000 m
             float edgeDist = Mathf.Max(
                 Mathf.Abs(worldX) - LabGridConfig.HalfMapSizeMeters,
                 Mathf.Abs(worldZ) - LabGridConfig.HalfMapSizeMeters
             );
             if (edgeDist > 0f)
             {
-                float outerFactor = SmoothStep(0f, 4400f, edgeDist);
-                float distantRidges = RidgedFbm(worldX * 0.00024f + 4.7f, worldZ * 0.00024f + 9.2f, 3);
-                naturalHeight += outerFactor * (14f + distantRidges * 58f);
+                float outerFactor = SmoothStep(0f, 4000f, edgeDist);
+                float distantPeaks = RidgedFbm(worldX * 0.00024f + 4.7f, worldZ * 0.00024f + 9.2f, 4);
+                naturalHeight += outerFactor * (26f + distantPeaks * 96f);
             }
 
-            // Organic warped distance to airport basin so the graded plateau blends naturally into hills
-            float warp = (Fbm(worldX * 0.0022f + 17.3f, worldZ * 0.0022f + 31.8f, 2) - 0.5f) * 110f;
-            float distToBasin = Mathf.Max(0f, DistanceToRect(worldX, worldZ, BasinMinX, BasinMaxX, BasinMinZ, BasinMaxZ) + warp);
-            float basinBlend = SmoothStep(0f, BasinBlendWidth, distToBasin);
+            // Tight organic grading embankment around the airport plateau
+            float coreDist = DistanceToRect(worldX, worldZ, CoreMinX, CoreMaxX, CoreMinZ, CoreMaxZ);
+            float edgeWarp = (Fbm(worldX * 0.0040f + 17.3f, worldZ * 0.0040f + 31.8f, 2) - 0.5f) * 30f;
+            float blendSpan = Mathf.Lerp(GradingBlendMin, GradingBlendMax, Fbm(worldX * 0.0022f + 9f, worldZ * 0.0022f + 5f, 2));
+            float adjustedDist = Mathf.Max(0f, coreDist + edgeWarp * SmoothStep(16f, 60f, coreDist));
+            float basinBlend = SmoothStep(0f, blendSpan, adjustedDist);
 
-            // Keep runway/taxiway/apron footprint strictly flat (zero warp inside inner safety core)
-            float strictCoreDist = DistanceToRect(worldX, worldZ, -680f, 680f, -95f, 275f);
-            float coreLock = SmoothStep(0f, 75f, strictCoreDist);
-            basinBlend *= coreLock;
+            // Strictly flat inside infrastructure rectangle (zero bump on runway/taxiway/apron)
+            float innerLock = SmoothStep(0f, 18f, coreDist);
+            basinBlend *= innerLock;
 
             float finalHeight = Mathf.Lerp(baseElevation, naturalHeight, basinBlend);
-            return Mathf.Clamp(finalHeight, 2f, LabGridConfig.TerrainMaxHeight - 2f);
+            return Mathf.Clamp(finalHeight, 4f, LabGridConfig.TerrainMaxHeight - 4f);
         }
 
-        public static float SampleSwaleCenterZ(float worldX)
+        public static float SampleRavineCenterZ(float worldX)
         {
-            return -680f + Mathf.Sin(worldX * 0.0017f) * 210f + Mathf.Cos(worldX * 0.0007f) * 110f;
+            return -520f + Mathf.Sin(worldX * 0.0020f + 0.6f) * 165f + Mathf.Cos(worldX * 0.0009f) * 85f;
         }
 
         /// <summary>
-        /// Deterministic forest grove density in [0, 1], driven by organic domain-warped noise,
-        /// moisture along valleys/slopes, and automatic clearing around airport infrastructure.
+        /// Dense closed-canopy forest mask with ORGANIC non-rectangular clearing borders around the
+        /// airport (never a boxy rectangle!). Steep rocky cliff faces (> 23 deg) stay exposed.
         /// </summary>
         public static float SampleForestDensity(float worldX, float worldZ, float worldHeight, float slopeDegrees)
         {
-            if (!IsClearOfAirportInfrastructure(worldX, worldZ, extraMargin: 28f))
+            if (!IsClearOfAirportInfrastructure(worldX, worldZ, extraMargin: 14f))
             {
                 return 0f;
             }
 
-            // Domain warp creates organic irregular woodland silhouettes and natural clearings
-            float wx = worldX + (Fbm(worldX * 0.0013f + 3.1f, worldZ * 0.0013f + 9.4f, 2) - 0.5f) * 260f;
-            float wz = worldZ + (Fbm(worldX * 0.0013f + 29.7f, worldZ * 0.0013f + 14.2f, 2) - 0.5f) * 260f;
+            // Domain warp produces natural winding forest edges & small clearings
+            float wx = worldX + (Fbm(worldX * 0.0018f + 3.1f, worldZ * 0.0018f + 9.4f, 2) - 0.5f) * 210f;
+            float wz = worldZ + (Fbm(worldX * 0.0018f + 29.7f, worldZ * 0.0018f + 14.2f, 2) - 0.5f) * 210f;
 
-            float groveMacro = Fbm(wx * 0.00105f + 71.2f, wz * 0.00105f + 18.6f, 3);
-            float groveEdge = Fbm(wx * 0.0034f + 12.8f, wz * 0.0034f + 44.1f, 2);
-            float combined = groveMacro * 0.78f + groveEdge * 0.22f;
+            float clearingNoise = Fbm(wx * 0.00155f + 71.2f, wz * 0.00155f + 18.6f, 3);
+            float clearingMask = SmoothStep(0.22f, 0.34f, clearingNoise);
 
-            // Favor hills, drainage flanks, and perimeter zones; leave natural open clearings in the valley
-            float distFromAirport = DistanceToRect(worldX, worldZ, -660f, 660f, -65f, 255f);
-            float airportClearance = SmoothStep(24f, 155f, distFromAirport);
-            float slopeMask = 1f - SmoothStep(24f, 36f, slopeDegrees);
+            // Steep rocky cliffs stay exposed so rock_face_03 reads clearly on mountainsides
+            float slopeMask = 1f - SmoothStep(21f, 29f, slopeDegrees);
 
-            // Slightly richer woodland density near playable borders to frame the map organically
-            float borderFrame = SmoothStep(1150f, 1950f, Mathf.Max(Mathf.Abs(worldX), Mathf.Abs(worldZ))) * 0.16f;
+            // Organic wavy perimeter wrapping around the actual airport shape (runway/taxiway/apron)
+            float infraDist = SignedDistanceToAirportFootprint(worldX, worldZ);
+            float borderNoise = (Fbm(worldX * 0.0052f + 11.4f, worldZ * 0.0052f + 27.8f, 3) - 0.5f) * 76f;
+            float wavyDist = infraDist + borderNoise;
+            float wallRamp = SmoothStep(16f, 62f, wavyDist);
 
-            float rawDensity = SmoothStep(0.47f, 0.73f, combined + borderFrame);
-            return Mathf.Clamp01(rawDensity * airportClearance * slopeMask);
+            // Subtle alpine treeline thinning on highest ridges (> 170 m)
+            float alpineMask = 1f - SmoothStep(165f, 225f, worldHeight) * 0.58f;
+
+            return Mathf.Clamp01(Mathf.Lerp(0.80f, 1.0f, clearingNoise) * clearingMask * slopeMask * wallRamp * alpineMask);
         }
 
-        /// <summary>
-        /// Returns true when (worldX, worldZ) is safely outside runway clearway, taxiways, apron, and stands.
-        /// </summary>
         public static bool IsClearOfAirportInfrastructure(float worldX, float worldZ, float extraMargin)
         {
-            // Runway 09/27 + clearway & obstacle-free lateral strip
-            float rwyHalfLen = LabGridConfig.RunwayLength * 0.5f + 85f + extraMargin;
-            float rwyHalfW = LabGridConfig.RunwayWidth * 0.5f + 36f + extraMargin;
-            if (Mathf.Abs(worldX) <= rwyHalfLen && Mathf.Abs(worldZ - LabGridConfig.RunwayCenterZ) <= rwyHalfW)
-            {
-                return false;
-            }
-
-            // Taxiway + apron operational zone
-            float opsMinX = LabGridConfig.WestConnectorX - LabGridConfig.TaxiwayWidth * 0.5f - 24f - extraMargin;
-            float opsMaxX = LabGridConfig.EastConnectorX + LabGridConfig.TaxiwayWidth * 0.5f + 24f + extraMargin;
-            float opsMinZ = LabGridConfig.RunwayCenterZ - 10f;
-            float opsMaxZ = LabGridConfig.ParallelTaxiwayZ + LabGridConfig.TaxiwayWidth * 0.5f + 22f + extraMargin;
-            if (worldX >= opsMinX && worldX <= opsMaxX && worldZ >= opsMinZ && worldZ <= opsMaxZ)
-            {
-                return false;
-            }
-
-            // Concrete apron + service road + north terminal staging reserve
-            float aprMinX = LabGridConfig.ApronMinX - 28f - extraMargin;
-            float aprMaxX = LabGridConfig.ApronMaxX + 28f + extraMargin;
-            float aprMinZ = LabGridConfig.ApronMinZ - 24f - extraMargin;
-            float aprMaxZ = LabGridConfig.ApronMaxZ + 36f + extraMargin;
-            if (worldX >= aprMinX && worldX <= aprMaxX && worldZ >= aprMinZ && worldZ <= aprMaxZ)
-            {
-                return false;
-            }
-
-            return true;
+            return SignedDistanceToAirportFootprint(worldX, worldZ) > extraMargin;
         }
 
         /// <summary>
-        /// Computes normalized 4-layer splat weights:
-        /// [0] MeadowLush, [1] MeadowDry, [2] SoilEarth, [3] ForestFloor.
+        /// Tight L-shaped signed distance to actual runway + taxiway + apron footprint
+        /// (instead of one giant bounding rectangle!), letting forest wrap naturally into corners.
+        /// </summary>
+        private static float SignedDistanceToAirportFootprint(float worldX, float worldZ)
+        {
+            // Runway 09/27 strip
+            float dRunway = DistanceToRect(
+                worldX, worldZ,
+                -LabGridConfig.RunwayLength * 0.5f - 42f,
+                LabGridConfig.RunwayLength * 0.5f + 42f,
+                LabGridConfig.RunwayCenterZ - LabGridConfig.RunwayWidth * 0.5f - 22f,
+                LabGridConfig.RunwayCenterZ + LabGridConfig.RunwayWidth * 0.5f + 22f
+            );
+
+            // Taxiway network zone
+            float dTaxi = DistanceToRect(
+                worldX, worldZ,
+                LabGridConfig.WestConnectorX - LabGridConfig.TaxiwayWidth * 0.5f - 16f,
+                LabGridConfig.EastConnectorX + LabGridConfig.TaxiwayWidth * 0.5f + 16f,
+                LabGridConfig.RunwayCenterZ,
+                LabGridConfig.ParallelTaxiwayZ + LabGridConfig.TaxiwayWidth * 0.5f + 16f
+            );
+
+            // Apron + service road
+            float dApron = DistanceToRect(
+                worldX, worldZ,
+                LabGridConfig.ApronMinX - 18f,
+                LabGridConfig.ApronMaxX + 18f,
+                LabGridConfig.ApronMinZ - 16f,
+                LabGridConfig.ApronMaxZ + 22f
+            );
+
+            return Mathf.Min(dRunway, Mathf.Min(dTaxi, dApron));
+        }
+
+        /// <summary>
+        /// Normalized 4-layer splat weights:
+        /// [0] LushGrass (green living turf — dominates open areas AND stays rich under trees!),
+        /// [1] ForestFloor (subtle humus moss blend capped at ~0.34 so forest never reads as bare brown mud!),
+        /// [2] CliffRock (exposed rocky faces on slopes > 13.5 deg),
+        /// [3] EarthGravel (graded embankment cut/fill edge around plateau).
         /// </summary>
         public static void SampleSplatWeights4(
             float worldX,
             float worldZ,
             float worldHeight,
             float slopeDegrees,
-            out float meadowLush,
-            out float meadowDry,
-            out float soilEarth,
-            out float forestFloor)
+            out float lushGrass,
+            out float forestFloor,
+            out float cliffRock,
+            out float earthGravel)
         {
-            float macroPatch = Fbm(worldX * 0.00115f + 7.5f, worldZ * 0.00115f + 13.1f, 3);
-            float microVar = Fbm(worldX * 0.0042f + 61.3f, worldZ * 0.0042f + 22.9f, 2);
-            float soilNoise = Fbm(worldX * 0.0029f + 41.2f, worldZ * 0.0029f + 63.8f, 3);
+            float coreDist = DistanceToRect(worldX, worldZ, CoreMinX, CoreMaxX, CoreMinZ, CoreMaxZ);
             float forestDensity = SampleForestDensity(worldX, worldZ, worldHeight, slopeDegrees);
+            float gravelNoise = Fbm(worldX * 0.0045f + 41.2f, worldZ * 0.0045f + 63.8f, 2);
 
-            // Exposed soil on steeper slopes, embankment cuts, and drier upland pockets
-            float slopeSoil = SmoothStep(9.5f, 24f, slopeDegrees) * 0.85f;
-            float dryPatchSoil = SmoothStep(0.66f, 0.86f, soilNoise) * 0.30f;
+            // Rock face clearly exposed on all steeper hillsides & cliff faces (> 13 deg)
+            cliffRock = Mathf.Clamp01(SmoothStep(12.5f, 22.0f, slopeDegrees));
 
-            // Subtle graded verge soil right along the airport pavement edges
-            bool nearPavement = !IsClearOfAirportInfrastructure(worldX, worldZ, extraMargin: 6f);
-            float vergeSoil = nearPavement ? 0.14f : 0f;
+            // Cut/fill gravel bank right along the graded plateau embankment
+            bool inGradingBand = coreDist >= 2f && coreDist <= 85f;
+            float bandMask = inGradingBand
+                ? (1f - SmoothStep(40f, 85f, coreDist)) * SmoothStep(3.0f, 9.5f, slopeDegrees)
+                : 0f;
+            float edgeShoulder = coreDist > 0f && coreDist < 12f ? 0.14f : 0f;
+            float dryRockScree = SmoothStep(9.5f, 15.0f, slopeDegrees) * SmoothStep(0.45f, 0.72f, gravelNoise) * 0.38f;
+            earthGravel = Mathf.Clamp01(bandMask * 0.85f + edgeShoulder + dryRockScree);
 
-            // Dark organic humus beneath tree canopies so groves feel grounded
-            forestFloor = Mathf.Clamp01(SmoothStep(0.18f, 0.72f, forestDensity) * 0.78f);
+            // Subtle organic humus under trees (capped at 0.34 so forest ground looks verdant, not mud!)
+            forestFloor = Mathf.Clamp01(SmoothStep(0.24f, 0.78f, forestDensity) * 0.34f);
 
-            float distToBasin = DistanceToRect(worldX, worldZ, BasinMinX, BasinMaxX, BasinMinZ, BasinMaxZ);
-            float outsideBasin = SmoothStep(0f, 160f, distToBasin);
-            soilEarth = Mathf.Clamp01((slopeSoil + dryPatchSoil) * Mathf.Lerp(0.16f, 1f, outsideBasin) + vergeSoil);
-            soilEarth *= 1f - forestFloor * 0.65f;
+            float rock = cliffRock;
+            float rem = 1f - rock;
 
-            float nonGrass = Mathf.Clamp01(forestFloor + soilEarth);
-            if (nonGrass > 0.96f)
-            {
-                float norm = 0.96f / nonGrass;
-                forestFloor *= norm;
-                soilEarth *= norm;
-                nonGrass = 0.96f;
-            }
+            float gravel = Mathf.Min(rem, earthGravel * (1f - rock * 0.65f));
+            rem -= gravel;
 
-            float grassRemaining = 1f - nonGrass;
-            float dryRatio = SmoothStep(0.30f, 0.72f, macroPatch * 0.75f + microVar * 0.25f);
-            // Slightly greener near lower moisture swales, drier on elevated ridges
-            float elevationDryness = SmoothStep(24f, 65f, worldHeight) * 0.28f;
-            dryRatio = Mathf.Clamp01(dryRatio * 0.72f + elevationDryness);
+            float forest = Mathf.Min(rem, forestFloor * rem);
+            rem -= forest;
 
-            meadowDry = grassRemaining * dryRatio;
-            meadowLush = grassRemaining - meadowDry;
+            lushGrass = Mathf.Max(0f, rem);
+            forestFloor = forest;
+            earthGravel = gravel;
+            cliffRock = rock;
         }
 
         private static float DistanceToRect(float x, float z, float minX, float maxX, float minZ, float maxZ)

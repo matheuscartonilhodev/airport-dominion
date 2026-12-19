@@ -84,7 +84,7 @@ namespace AirportDominion.Lab.Editor
                     new[] { new LabMeshPrimitives.RectSpec(0f, 0f, len, width) },
                     PavementTopY,
                     PavementBottomY,
-                    14f
+                    8f
                 )
             );
 
@@ -99,7 +99,7 @@ namespace AirportDominion.Lab.Editor
                     },
                     ShoulderTopY,
                     PavementBottomY,
-                    14f
+                    8f
                 )
             );
 
@@ -207,7 +207,7 @@ namespace AirportDominion.Lab.Editor
                     slabs,
                     PavementTopY - 0.005f,
                     PavementBottomY,
-                    12f
+                    8f
                 )
             );
 
@@ -259,7 +259,7 @@ namespace AirportDominion.Lab.Editor
                     new[] { new LabMeshPrimitives.RectSpec(0f, 0f, sizeX, sizeZ) },
                     PavementTopY,
                     PavementBottomY,
-                    8f
+                    20f
                 )
             );
 

@@ -14,9 +14,10 @@ namespace AirportDominion.Lab
     public sealed class LabOrthographicCamera : MonoBehaviour
     {
         [Header("Orientation")]
-        [SerializeField] private float pitchDegrees = 38f;
-        [SerializeField] private float yawDegrees = 45f;
-        [SerializeField] private float rigDistance = 1800f;
+        [SerializeField] private float pitchDegrees = 36f;
+        [SerializeField] private float yawDegrees = 42f;
+        [SerializeField] private float minRigDistance = 260f;
+        [SerializeField] private float maxRigDistance = 1280f;
 
         [Header("Movement & Zoom")]
         [SerializeField] private float panSpeedFactor = 1.45f;
@@ -289,16 +290,20 @@ namespace AirportDominion.Lab
             }
 
             _camera.orthographic = true;
-            _camera.nearClipPlane = -2500f;
-            _camera.farClipPlane = 6500f;
+            _camera.nearClipPlane = -1600f;
+            _camera.farClipPlane = 5500f;
             _camera.allowHDR = true;
         }
 
         private void SyncTransformAndProjection()
         {
             Quaternion rot = Quaternion.Euler(pitchDegrees, yawDegrees, 0f);
+            // Scale camera pull-back with zoom so URP's camera-relative shadow cascades
+            // land tightly on the airport, trees, and terrain instead of wasting range in empty air.
+            float dynamicRigDistance = Mathf.Clamp(_currentOrthoSize * 1.85f + 240f, minRigDistance, maxRigDistance);
+
             transform.rotation = rot;
-            transform.position = _currentFocus - (rot * Vector3.forward) * rigDistance;
+            transform.position = _currentFocus - (rot * Vector3.forward) * dynamicRigDistance;
 
             if (_camera != null)
             {
