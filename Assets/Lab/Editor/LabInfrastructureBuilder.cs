@@ -143,10 +143,26 @@ namespace AirportDominion.Lab.Editor
                 )
             );
 
+            // Subtle tire-rubber touchdown zones near both ends (09 and 27)
+            var rubberRects = new[]
+            {
+                new LabMeshPrimitives.RectSpec(-halfLen + 230f, 0f, 220f, width * 0.72f),
+                new LabMeshPrimitives.RectSpec(halfLen - 230f, 0f, 220f, width * 0.72f)
+            };
+            Mesh rubberMesh = LabMeshPrimitives.SaveOrUpdateMeshAsset(
+                MeshesRoot + "/Mesh_RunwayRubber.asset",
+                LabMeshPrimitives.CreateFlatMarkingsMesh(
+                    "Mesh_RunwayRubber",
+                    rubberRects,
+                    PavementTopY + MarkingOffsetY + 0.008f
+                )
+            );
+
             var root = new GameObject("PF_Runway_1200x30");
             AddMeshChild(root.transform, "RunwayAsphalt", surfaceMesh, materials.RunwayAsphaltMaterial, true);
             AddMeshChild(root.transform, "RunwayShoulders", shoulderMesh, materials.ShoulderAsphaltMaterial, true);
             AddMeshChild(root.transform, "RunwayMarkings", markingsMesh, materials.MarkingWhiteMaterial, false);
+            AddMeshChild(root.transform, "RunwayTouchdownRubber", rubberMesh, materials.RunwayRubberMaterial, false);
 
             return SaveAsPrefab(root, PrefabsRoot + "/PF_Runway_1200x30.prefab");
         }

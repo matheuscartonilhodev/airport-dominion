@@ -87,16 +87,17 @@ namespace AirportDominion.Lab.Editor
 
             data.terrainLayers = new[]
             {
-                materials.MeadowFineLayer,
-                materials.MeadowMacroLayer,
-                materials.SoilLayer
+                materials.MeadowLushLayer,
+                materials.MeadowDryLayer,
+                materials.SoilEarthLayer,
+                materials.ForestFloorLayer
             };
 
             int alphaRes = LabGridConfig.TerrainAlphamapResolution;
             data.alphamapResolution = alphaRes;
             data.baseMapResolution = 1024;
 
-            float[,,] alphamaps = new float[alphaRes, alphaRes, 3];
+            float[,,] alphamaps = new float[alphaRes, alphaRes, 4];
             float invAlpha = 1f / (alphaRes - 1);
 
             for (int z = 0; z < alphaRes; z++)
@@ -110,19 +111,21 @@ namespace AirportDominion.Lab.Editor
                     float worldHeight = data.GetInterpolatedHeight(nx, nz);
                     float slope = data.GetSteepness(nx, nz);
 
-                    LabTerrainMath.SampleSplatWeights(
+                    LabTerrainMath.SampleSplatWeights4(
                         worldX,
                         worldZ,
                         worldHeight,
                         slope,
-                        out float wFine,
-                        out float wMacro,
-                        out float wSoil
+                        out float wLush,
+                        out float wDry,
+                        out float wSoil,
+                        out float wForest
                     );
 
-                    alphamaps[z, x, 0] = wFine;
-                    alphamaps[z, x, 1] = wMacro;
+                    alphamaps[z, x, 0] = wLush;
+                    alphamaps[z, x, 1] = wDry;
                     alphamaps[z, x, 2] = wSoil;
+                    alphamaps[z, x, 3] = wForest;
                 }
             }
 
