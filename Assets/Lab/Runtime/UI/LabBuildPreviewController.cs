@@ -54,6 +54,16 @@ namespace AirportDominion.Lab.UI
         private Vector3 _lastSnappedWorldPos;
         private Vector3 _lastGridCenter;
         private bool _gridDirty = true;
+        private bool _previewDirty = true;
+        private string _lastPreviewItemId;
+        private int _lastPreviewRotation = -1;
+        private float _lastPreviewSnappedX = float.NaN;
+        private float _lastPreviewSnappedZ = float.NaN;
+
+        private readonly List<Vector3> _fillVerts = new List<Vector3>(256);
+        private readonly List<int> _fillTris = new List<int>(1024);
+        private readonly List<Vector3> _outVerts = new List<Vector3>(256);
+        private readonly List<int> _outTris = new List<int>(512);
 
         private GameObject _gridRoot;
         private MeshFilter _gridMinorFilter;
@@ -73,6 +83,7 @@ namespace AirportDominion.Lab.UI
         public bool ManualGridEnabled => _manualGridEnabled;
         public bool IsGridCurrentlyVisible => _manualGridEnabled || _activeItem != null;
         public int RotationDegrees => (_rotationIndex % 4) * 90;
+        public int SnapshotVersion { get; private set; }
         public LabPreviewSnapshot CurrentSnapshot { get; private set; }
 
         public void Configure(
@@ -107,11 +118,18 @@ namespace AirportDominion.Lab.UI
             _activeItem = item;
             _rotationIndex = 0;
             _gridDirty = true;
+            _previewDirty = true;
 
             if (_activeItem == null)
             {
+                _lastPreviewItemId = null;
+                _lastPreviewRotation = -1;
+                _lastPreviewSnappedX = float.NaN;
+                _lastPreviewSnappedZ = float.NaN;
                 SetPreviewVisible(false);
                 CurrentSnapshot = default;
+                SnapshotVersion++;
+                _previewDirty = false;
             }
         }
 
@@ -119,6 +137,7 @@ namespace AirportDominion.Lab.UI
         {
             if (_activeItem == null) return;
             _rotationIndex = (_rotationIndex + 1) % 4;
+            _previewDirty = true;
         }
 
         public void SetManualGridEnabled(bool enabled)
@@ -132,6 +151,7 @@ namespace AirportDominion.Lab.UI
             _hasDemoOverride = true;
             _demoWorldPosition = worldPos;
             _gridDirty = true;
+            _previewDirty = true;
             UpdatePreviewAndGrid();
         }
 
@@ -139,6 +159,7 @@ namespace AirportDominion.Lab.UI
         {
             _hasDemoOverride = false;
             _gridDirty = true;
+            _previewDirty = true;
         }
 
         private void Update()
@@ -219,58 +240,83 @@ namespace AirportDominion.Lab.UI
             if (_activeItem == null || !hasTargetWorld)
             {
                 SetPreviewVisible(false);
-                CurrentSnapshot = new LabPreviewSnapshot
+                bool hasItem = _activeItem != null;
+                int rotDeg = RotationDegrees;
+                if (_previewDirty || CurrentSnapshot.isVisible || CurrentSnapshot.hasItem != hasItem || CurrentSnapshot.rotationDegrees != rotDeg)
                 {
-                    hasItem = _activeItem != null,
-                    isVisible = false,
-                    sizeX = _activeItem != null ? GetActiveSizeX() : 0f,
-                    sizeZ = _activeItem != null ? GetActiveSizeZ() : 0f,
-                    maxAllowedSlopePercent = _activeItem != null ? _activeItem.maxSlopePercent : 0f,
-                    rotationDegrees = RotationDegrees,
-                    statusMessage = _activeItem != null ? "Mova o cursor sobre o terreno" : string.Empty
-                };
+                    CurrentSnapshot = new LabPreviewSnapshot
+                    {
+                        hasItem = hasItem,
+                        isVisible = false,
+                        sizeX = hasItem ? GetActiveSizeX() : 0f,
+                        sizeZ = hasItem ? GetActiveSizeZ() : 0f,
+                        maxAllowedSlopePercent = hasItem ? _activeItem.maxSlopePercent : 0f,
+                        rotationDegrees = rotDeg,
+                        statusMessage = hasItem ? "Mova o cursor sobre o terreno" : string.Empty
+                    };
+                    SnapshotVersion++;
+                    _previewDirty = false;
+                }
                 return;
             }
 
             Vector3 snapped = LabGridConfig.SnapToGrid(previewTargetWorld);
-            float groundY = SampleTerrainHeight(snapped.x, snapped.z);
-            snapped.y = groundY;
-            _lastSnappedWorldPos = snapped;
+            bool needsRebuild = _previewDirty
+                || !string.Equals(_lastPreviewItemId, _activeItem.id, StringComparison.Ordinal)
+                || _lastPreviewRotation != _rotationIndex
+                || Mathf.Abs(snapped.x - _lastPreviewSnappedX) > 0.01f
+                || Mathf.Abs(snapped.z - _lastPreviewSnappedZ) > 0.01f
+                || !CurrentSnapshot.isVisible;
 
-            float sx = GetActiveSizeX();
-            float sz = GetActiveSizeZ();
-
-            EvaluateFootprint(
-                snapped.x,
-                snapped.z,
-                sx,
-                sz,
-                _activeItem.maxSlopePercent,
-                out bool isValid,
-                out bool needsClearing,
-                out float maxSlopePercent,
-                out string statusMessage
-            );
-
-            RebuildPreviewMeshes(snapped.x, snapped.z, sx, sz);
-            _previewFillRenderer.sharedMaterial = isValid ? previewValidMaterial : previewInvalidMaterial;
-            _previewOutlineRenderer.sharedMaterial = isValid ? previewOutlineValidMaterial : previewOutlineInvalidMaterial;
-            SetPreviewVisible(true);
-
-            CurrentSnapshot = new LabPreviewSnapshot
+            if (needsRebuild)
             {
-                hasItem = true,
-                isVisible = true,
-                isValid = isValid,
-                needsForestClearing = needsClearing,
-                sizeX = sx,
-                sizeZ = sz,
-                maxMeasuredSlopePercent = maxSlopePercent,
-                maxAllowedSlopePercent = _activeItem.maxSlopePercent,
-                cell = LabGridConfig.WorldToCell(snapped),
-                rotationDegrees = RotationDegrees,
-                statusMessage = statusMessage
-            };
+                float groundY = SampleTerrainHeight(snapped.x, snapped.z);
+                snapped.y = groundY;
+                _lastSnappedWorldPos = snapped;
+
+                float sx = GetActiveSizeX();
+                float sz = GetActiveSizeZ();
+
+                EvaluateFootprint(
+                    snapped.x,
+                    snapped.z,
+                    sx,
+                    sz,
+                    _activeItem.maxSlopePercent,
+                    out bool isValid,
+                    out bool needsClearing,
+                    out float maxSlopePercent,
+                    out string statusMessage
+                );
+
+                RebuildPreviewMeshes(snapped.x, snapped.z, sx, sz);
+                _previewFillRenderer.sharedMaterial = isValid ? previewValidMaterial : previewInvalidMaterial;
+                _previewOutlineRenderer.sharedMaterial = isValid ? previewOutlineValidMaterial : previewOutlineInvalidMaterial;
+
+                CurrentSnapshot = new LabPreviewSnapshot
+                {
+                    hasItem = true,
+                    isVisible = true,
+                    isValid = isValid,
+                    needsForestClearing = needsClearing,
+                    sizeX = sx,
+                    sizeZ = sz,
+                    maxMeasuredSlopePercent = maxSlopePercent,
+                    maxAllowedSlopePercent = _activeItem.maxSlopePercent,
+                    cell = LabGridConfig.WorldToCell(snapped),
+                    rotationDegrees = RotationDegrees,
+                    statusMessage = statusMessage
+                };
+                SnapshotVersion++;
+
+                _lastPreviewItemId = _activeItem.id;
+                _lastPreviewRotation = _rotationIndex;
+                _lastPreviewSnappedX = snapped.x;
+                _lastPreviewSnappedZ = snapped.z;
+                _previewDirty = false;
+            }
+
+            SetPreviewVisible(true);
         }
 
         private float GetActiveSizeX()
@@ -357,8 +403,8 @@ namespace AirportDominion.Lab.UI
             int segX = Mathf.Clamp(Mathf.CeilToInt(sizeX / 10f), 2, 16);
             int segZ = Mathf.Clamp(Mathf.CeilToInt(sizeZ / 10f), 2, 16);
 
-            var fillVerts = new List<Vector3>((segX + 1) * (segZ + 1));
-            var fillTris = new List<int>(segX * segZ * 6);
+            _fillVerts.Clear();
+            _fillTris.Clear();
 
             for (int iz = 0; iz <= segZ; iz++)
             {
@@ -367,7 +413,7 @@ namespace AirportDominion.Lab.UI
                 {
                     float wx = centerX - halfX + (ix / (float)segX) * sizeX;
                     float wy = SampleTerrainHeight(wx, wz) + PreviewHeightOffset;
-                    fillVerts.Add(new Vector3(wx, wy, wz));
+                    _fillVerts.Add(new Vector3(wx, wy, wz));
                 }
             }
 
@@ -380,14 +426,14 @@ namespace AirportDominion.Lab.UI
                     int i1 = i0 + 1;
                     int i2 = i0 + row;
                     int i3 = i2 + 1;
-                    fillTris.Add(i0); fillTris.Add(i2); fillTris.Add(i1);
-                    fillTris.Add(i1); fillTris.Add(i2); fillTris.Add(i3);
+                    _fillTris.Add(i0); _fillTris.Add(i2); _fillTris.Add(i1);
+                    _fillTris.Add(i1); _fillTris.Add(i2); _fillTris.Add(i3);
                 }
             }
 
             _previewFillMesh.Clear();
-            _previewFillMesh.SetVertices(fillVerts);
-            _previewFillMesh.SetTriangles(fillTris, 0);
+            _previewFillMesh.SetVertices(_fillVerts);
+            _previewFillMesh.SetTriangles(_fillTris, 0);
             _previewFillMesh.RecalculateNormals();
             _previewFillMesh.RecalculateBounds();
 
@@ -395,16 +441,16 @@ namespace AirportDominion.Lab.UI
             float bandW = Mathf.Clamp(Mathf.Min(sizeX, sizeZ) * 0.04f, 0.7f, 1.8f);
             float outY = PreviewHeightOffset + 0.06f;
 
-            var outVerts = new List<Vector3>();
-            var outTris = new List<int>();
-            AddOutlineStrip(outVerts, outTris, centerX - halfX, centerZ - halfZ, centerX + halfX, centerZ - halfZ, bandW, outY, segX);
-            AddOutlineStrip(outVerts, outTris, centerX + halfX, centerZ - halfZ, centerX + halfX, centerZ + halfZ, bandW, outY, segZ);
-            AddOutlineStrip(outVerts, outTris, centerX + halfX, centerZ + halfZ, centerX - halfX, centerZ + halfZ, bandW, outY, segX);
-            AddOutlineStrip(outVerts, outTris, centerX - halfX, centerZ + halfZ, centerX - halfX, centerZ - halfZ, bandW, outY, segZ);
+            _outVerts.Clear();
+            _outTris.Clear();
+            AddOutlineStrip(_outVerts, _outTris, centerX - halfX, centerZ - halfZ, centerX + halfX, centerZ - halfZ, bandW, outY, segX);
+            AddOutlineStrip(_outVerts, _outTris, centerX + halfX, centerZ - halfZ, centerX + halfX, centerZ + halfZ, bandW, outY, segZ);
+            AddOutlineStrip(_outVerts, _outTris, centerX + halfX, centerZ + halfZ, centerX - halfX, centerZ + halfZ, bandW, outY, segX);
+            AddOutlineStrip(_outVerts, _outTris, centerX - halfX, centerZ + halfZ, centerX - halfX, centerZ - halfZ, bandW, outY, segZ);
 
             _previewOutlineMesh.Clear();
-            _previewOutlineMesh.SetVertices(outVerts);
-            _previewOutlineMesh.SetTriangles(outTris, 0);
+            _previewOutlineMesh.SetVertices(_outVerts);
+            _previewOutlineMesh.SetTriangles(_outTris, 0);
             _previewOutlineMesh.RecalculateNormals();
             _previewOutlineMesh.RecalculateBounds();
         }

@@ -79,6 +79,8 @@ namespace AirportDominion.Lab.UI
         private string _selectedItemId;
         private bool _helpVisible;
         private int _lastBookmarkIndex = -1;
+        private int _lastSnapshotVersion = -1;
+        private string _lastContextItemId;
 
         public void Configure(
             LabOrthographicCamera cameraController,
@@ -215,7 +217,11 @@ namespace AirportDominion.Lab.UI
 
             if (previewController != null && !string.IsNullOrEmpty(_selectedItemId))
             {
-                UpdateContextualPanel(previewController.ActiveItem, previewController.CurrentSnapshot);
+                if (previewController.SnapshotVersion != _lastSnapshotVersion ||
+                    !string.Equals(_lastContextItemId, _selectedItemId, StringComparison.Ordinal))
+                {
+                    UpdateContextualPanel(previewController.ActiveItem, previewController.CurrentSnapshot);
+                }
             }
         }
 
@@ -317,6 +323,7 @@ namespace AirportDominion.Lab.UI
             if (found == null) return;
 
             _selectedItemId = found.id;
+            _lastSnapshotVersion = -1;
             if (previewController != null)
             {
                 previewController.SetActiveItem(found);
@@ -334,6 +341,8 @@ namespace AirportDominion.Lab.UI
         public void CancelTool()
         {
             _selectedItemId = null;
+            _lastSnapshotVersion = -1;
+            _lastContextItemId = null;
             if (previewController != null)
             {
                 previewController.SetActiveItem(null);
@@ -467,6 +476,9 @@ namespace AirportDominion.Lab.UI
         private void UpdateContextualPanel(LabCatalogItem item, LabPreviewSnapshot snap)
         {
             if (item == null || _contextPanel == null) return;
+
+            _lastSnapshotVersion = previewController != null ? previewController.SnapshotVersion : -1;
+            _lastContextItemId = item.id;
 
             if (_contextCategory != null)
                 _contextCategory.text = $"{LabCatalogItem.GetCategoryTitle(item.category)} · PRÉVIA";
