@@ -32,7 +32,6 @@ namespace AirportDominion.Lab.UI
         private readonly Dictionary<string, RenderTexture> _cache = new Dictionary<string, RenderTexture>();
         private Camera _studioCamera;
         private Light _studioLight;
-        private GameObject _turfBase;
         private Material _turfBaseMaterial;
         private bool _initialized;
 
@@ -159,9 +158,16 @@ namespace AirportDominion.Lab.UI
             _studioLight.enabled = false;
 
             Shader lit = Shader.Find("Universal Render Pipeline/Lit");
-            _turfBaseMaterial = new Material(lit);
-            _turfBaseMaterial.SetColor("_BaseColor", new Color(0.24f, 0.34f, 0.19f, 1f));
-            _turfBaseMaterial.SetFloat("_Smoothness", 0.08f);
+            if (lit != null)
+            {
+                _turfBaseMaterial = new Material(lit);
+                _turfBaseMaterial.SetColor("_BaseColor", new Color(0.24f, 0.34f, 0.19f, 1f));
+                _turfBaseMaterial.SetFloat("_Smoothness", 0.08f);
+            }
+            else
+            {
+                Debug.LogError("[LabThumbnailRenderer] Shader 'Universal Render Pipeline/Lit' not found.");
+            }
 
             _initialized = true;
         }

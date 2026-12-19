@@ -43,10 +43,11 @@ namespace AirportDominion.Lab.Editor
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Root container with derived metrics + optional -captureViews automation
+            // Root container with derived metrics + optional -captureViews / -benchmark automation
             var worldRoot = new GameObject("LabWorldRoot");
             var metrics = worldRoot.AddComponent<LabSceneMetrics>();
             worldRoot.AddComponent<LabScreenshotCapture>();
+            worldRoot.AddComponent<LabBenchmarkRunner>();
 
             // Lighting, procedural skybox, atmospheric horizon fog, and ACES post-processing volume
             var lightingRoot = new GameObject("LightingAndAtmosphere");

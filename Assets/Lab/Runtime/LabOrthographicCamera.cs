@@ -104,6 +104,19 @@ namespace AirportDominion.Lab
             }
         }
 
+        public void SetExternalView(Vector3 focus, float orthoSize, bool instant = true)
+        {
+            _targetFocus = ClampFocus(focus);
+            _targetOrthoSize = Mathf.Clamp(orthoSize, minOrthographicSize, maxOrthographicSize);
+
+            if (instant)
+            {
+                _currentFocus = _targetFocus;
+                _currentOrthoSize = _targetOrthoSize;
+                SyncTransformAndProjection();
+            }
+        }
+
         private void Update()
         {
             HandleBookmarkHotkeys();

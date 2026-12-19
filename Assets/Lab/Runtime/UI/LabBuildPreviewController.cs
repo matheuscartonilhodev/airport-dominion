@@ -64,6 +64,12 @@ namespace AirportDominion.Lab.UI
         private readonly List<int> _fillTris = new List<int>(1024);
         private readonly List<Vector3> _outVerts = new List<Vector3>(256);
         private readonly List<int> _outTris = new List<int>(512);
+        private readonly List<Vector3> _gridMinorVerts = new List<Vector3>(4096);
+        private readonly List<int> _gridMinorIndices = new List<int>(4096);
+        private readonly List<Vector3> _gridMajorVerts = new List<Vector3>(1024);
+        private readonly List<int> _gridMajorIndices = new List<int>(1024);
+        private LabOrthographicCamera _cachedOrthoRef;
+        private Camera _cachedCamera;
 
         private GameObject _gridRoot;
         private MeshFilter _gridMinorFilter;
@@ -148,10 +154,23 @@ namespace AirportDominion.Lab.UI
 
         public void SetDemoPreviewWorldPosition(Vector3 worldPos)
         {
+            bool changed = !_hasDemoOverride || (worldPos - _demoWorldPosition).sqrMagnitude > 0.0001f;
             _hasDemoOverride = true;
             _demoWorldPosition = worldPos;
-            _gridDirty = true;
-            _previewDirty = true;
+            if (!changed)
+            {
+                return;
+            }
+
+            Vector3 snapped = LabGridConfig.SnapToGrid(worldPos);
+            if (Mathf.Abs(snapped.x - _lastPreviewSnappedX) > 0.01f ||
+                Mathf.Abs(snapped.z - _lastPreviewSnappedZ) > 0.01f ||
+                !CurrentSnapshot.isVisible)
+            {
+                _previewDirty = true;
+            }
+
+            // Grid only snaps every 25 m; UpdatePreviewAndGrid() handles exact center delta
             UpdatePreviewAndGrid();
         }
 
@@ -179,8 +198,13 @@ namespace AirportDominion.Lab.UI
             {
                 orthoCamera = FindAnyObjectByType<LabOrthographicCamera>();
             }
+            if (orthoCamera != _cachedOrthoRef)
+            {
+                _cachedOrthoRef = orthoCamera;
+                _cachedCamera = orthoCamera != null ? orthoCamera.GetComponent<Camera>() : null;
+            }
 
-            Camera cam = orthoCamera != null ? orthoCamera.GetComponent<Camera>() : Camera.main;
+            Camera cam = _cachedCamera != null ? _cachedCamera : Camera.main;
             Vector3 previewTargetWorld = _lastSnappedWorldPos;
             bool hasTargetWorld = false;
 
@@ -355,15 +379,12 @@ namespace AirportDominion.Lab.UI
             maxSlopePercent = 0f;
             needsClearing = false;
 
-            float[] xs = { centerX - halfX, centerX, centerX + halfX };
-            float[] zs = { centerZ - halfZ, centerZ, centerZ + halfZ };
-
-            for (int iz = 0; iz < zs.Length; iz++)
+            for (int iz = -1; iz <= 1; iz++)
             {
-                for (int ix = 0; ix < xs.Length; ix++)
+                float wz = centerZ + iz * halfZ;
+                for (int ix = -1; ix <= 1; ix++)
                 {
-                    float wx = xs[ix];
-                    float wz = zs[iz];
+                    float wx = centerX + ix * halfX;
                     float slopeDeg = SampleTerrainSlopeDegrees(wx, wz);
                     float slopePct = Mathf.Tan(slopeDeg * Mathf.Deg2Rad) * 100f;
                     if (slopePct > maxSlopePercent) maxSlopePercent = slopePct;
@@ -494,10 +515,10 @@ namespace AirportDominion.Lab.UI
             float minZ = Mathf.Max(-LabGridConfig.HalfMapSizeMeters, centerZ - GridHalfExtentMeters);
             float maxZ = Mathf.Min(LabGridConfig.HalfMapSizeMeters, centerZ + GridHalfExtentMeters);
 
-            var minorVerts = new List<Vector3>();
-            var minorIndices = new List<int>();
-            var majorVerts = new List<Vector3>();
-            var majorIndices = new List<int>();
+            _gridMinorVerts.Clear();
+            _gridMinorIndices.Clear();
+            _gridMajorVerts.Clear();
+            _gridMajorIndices.Clear();
 
             float startX = Mathf.Ceil(minX / LabGridConfig.GridCellSize) * LabGridConfig.GridCellSize;
             float startZ = Mathf.Ceil(minZ / LabGridConfig.GridCellSize) * LabGridConfig.GridCellSize;
@@ -506,8 +527,8 @@ namespace AirportDominion.Lab.UI
             for (float x = startX; x <= maxX + 0.01f; x += LabGridConfig.GridCellSize)
             {
                 bool isMajor = Mathf.Abs(Mathf.Repeat(x, 25f)) < 0.05f || Mathf.Abs(Mathf.Repeat(x, 25f) - 25f) < 0.05f;
-                var verts = isMajor ? majorVerts : minorVerts;
-                var indices = isMajor ? majorIndices : minorIndices;
+                var verts = isMajor ? _gridMajorVerts : _gridMinorVerts;
+                var indices = isMajor ? _gridMajorIndices : _gridMinorIndices;
 
                 for (float z = minZ; z < maxZ - 0.01f; z += sampleStep)
                 {
@@ -522,8 +543,8 @@ namespace AirportDominion.Lab.UI
             for (float z = startZ; z <= maxZ + 0.01f; z += LabGridConfig.GridCellSize)
             {
                 bool isMajor = Mathf.Abs(Mathf.Repeat(z, 25f)) < 0.05f || Mathf.Abs(Mathf.Repeat(z, 25f) - 25f) < 0.05f;
-                var verts = isMajor ? majorVerts : minorVerts;
-                var indices = isMajor ? majorIndices : minorIndices;
+                var verts = isMajor ? _gridMajorVerts : _gridMinorVerts;
+                var indices = isMajor ? _gridMajorIndices : _gridMinorIndices;
 
                 for (float x = minX; x < maxX - 0.01f; x += sampleStep)
                 {
@@ -536,13 +557,13 @@ namespace AirportDominion.Lab.UI
             }
 
             _gridMinorMesh.Clear();
-            _gridMinorMesh.SetVertices(minorVerts);
-            _gridMinorMesh.SetIndices(minorIndices, MeshTopology.Lines, 0);
+            _gridMinorMesh.SetVertices(_gridMinorVerts);
+            _gridMinorMesh.SetIndices(_gridMinorIndices, MeshTopology.Lines, 0);
             _gridMinorMesh.RecalculateBounds();
 
             _gridMajorMesh.Clear();
-            _gridMajorMesh.SetVertices(majorVerts);
-            _gridMajorMesh.SetIndices(majorIndices, MeshTopology.Lines, 0);
+            _gridMajorMesh.SetVertices(_gridMajorVerts);
+            _gridMajorMesh.SetIndices(_gridMajorIndices, MeshTopology.Lines, 0);
             _gridMajorMesh.RecalculateBounds();
         }
 

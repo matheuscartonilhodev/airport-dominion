@@ -28,6 +28,8 @@ namespace AirportDominion.Lab
         private CachedBatch[] _batches = Array.Empty<CachedBatch>();
         private readonly Plane[] _frustumPlanes = new Plane[6];
         private bool _cacheBuilt;
+        private LabOrthographicCamera _cachedTargetCamRef;
+        private Camera _cachedCamera;
 
         public LabVegetationData VegetationData => vegetationData;
 
@@ -35,6 +37,8 @@ namespace AirportDominion.Lab
         {
             vegetationData = data;
             targetCamera = orthoCamera;
+            _cachedTargetCamRef = orthoCamera;
+            _cachedCamera = orthoCamera != null ? orthoCamera.GetComponent<Camera>() : null;
             RebuildCache();
         }
 
@@ -108,7 +112,13 @@ namespace AirportDominion.Lab
                 return;
             }
 
-            Camera cam = targetCamera != null ? targetCamera.GetComponent<Camera>() : Camera.main;
+            if (targetCamera != _cachedTargetCamRef)
+            {
+                _cachedTargetCamRef = targetCamera;
+                _cachedCamera = targetCamera != null ? targetCamera.GetComponent<Camera>() : null;
+            }
+
+            Camera cam = _cachedCamera != null ? _cachedCamera : Camera.main;
             if (cam == null)
             {
                 return;
